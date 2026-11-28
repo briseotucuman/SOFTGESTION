@@ -38,54 +38,64 @@ import Formulario931 from './pages/Formulario931.jsx'
 import Auditoria from './pages/Auditoria.jsx'
 import ControlDatos from './pages/ControlDatos.jsx'
 import Documentos from './pages/Documentos.jsx'
+import ModuloTabs from './ModuloTabs.jsx'
 
 // Módulos restringidos a rol admin (coincide con las políticas RLS en Supabase)
 const SOLO_ADMIN = ['control', 'documentos', 'facturacion', 'finanzas', 'conciliacion', 'costos', 'sueldos', 'contabilidad', 'f931', 'inversiones', 'auditoria', 'aumentos', 'asistencia', 'vencimientos', 'usuarios']
 // Permiso por módulo para usuarios no admin (usuarios_sistema.modulos)
 const PERMISO_MODULO = { finanzas: 'finanzas', facturacion: 'finanzas', costos: 'finanzas', conciliacion: 'finanzas', sueldos: 'sueldos', f931: 'sueldos', documentos: 'documentos' }
 
+// Menú en módulos con solapas: cada módulo agrupa las pantallas relacionadas
+const T = (id, icon, label, desc) => ({ id, icon, label, desc })
+const MENU_CLIENTES = { id: 'clientes', icon: Users, label: 'Clientes', desc: 'Cuentas, contratos, vencimientos y aumentos', tabs: [
+  T('clientes', Users, 'Clientes', 'Cuentas corporativas, CUIT y sucursales'),
+  T('contratos', FileText, 'Contratos', 'Acuerdos vigentes, SLAs y renovaciones'),
+  T('vencimientos', AlertTriangle, 'Vencimientos', 'Documentación y obligaciones por vencer'),
+  T('aumentos', TrendingUp, 'Aumentos y abonos', 'Actualización de contratos y abonos'),
+] }
+const MENU_PIPELINE = { id: 'pipeline', icon: Radar, label: 'Pipeline', desc: 'Prospectos, oportunidades y presupuestos', tabs: [
+  T('crm', Radar, 'Pipeline', 'Seguimiento de prospectos y oportunidades'),
+  T('presupuestos', Wallet, 'Presupuestos', 'Cotizaciones comerciales y propuestas'),
+] }
+const MENU_OPERACIONES = { id: 'operaciones', icon: CalendarDays, label: 'Operaciones', desc: 'Agenda de servicios, insumos y asistencia', tabs: [
+  T('agenda', CalendarDays, 'Agenda de servicios', 'Órdenes de trabajo y cronograma operativo'),
+  T('insumos', Package, 'Insumos y stock', 'Control de inventario, stock y reposición'),
+  T('asistencia', Clock, 'Asistencia', 'Fichaje, horas por servicio e informe mensual'),
+] }
+const MENU_ADMINISTRACION = { id: 'administracion', icon: Briefcase, label: 'Administración', desc: 'Proveedores, personal, sueldos, F.931 y contabilidad', tabs: [
+  T('proveedores', Factory, 'Proveedores', 'Directorio de compras y servicios externos'),
+  T('personal', HardHat, 'Personal', 'Dotación, legajos y asignación de puestos'),
+  T('sueldos', Briefcase, 'Sueldos', 'Liquidación salarial y jornales'),
+  T('f931', FileText, 'F.931 (SUSS)', 'Declaración jurada de cargas sociales'),
+  T('contabilidad', Calculator, 'Contabilidad', 'Asientos, impuestos, informes y cierre de períodos'),
+  T('documentos', FolderOpen, 'Documentos', 'Archivo digital de facturas, cheques y contratos'),
+] }
+const MENU_FINANZAS = { id: 'finanzas', icon: BarChart3, label: 'Finanzas', desc: 'Caja y bancos, facturación, costos e inversiones', tabs: [
+  T('finanzas', BarChart3, 'Caja y bancos', 'Flujo de caja, cobros, pagos, préstamos y cheques'),
+  T('facturacion', Receipt, 'Facturación', 'Emisión, cuentas corrientes y cobranzas'),
+  T('costos', ClipboardList, 'Costos', 'Costeo operativo por servicio y cliente'),
+  T('inversiones', Landmark, 'Inversiones', 'Colocaciones y rendimientos'),
+] }
+
 const GRUPOS_MENU = [
+  { label: 'Comercial', items: [MENU_CLIENTES, MENU_PIPELINE] },
+  { label: 'Gestión', items: [MENU_OPERACIONES, MENU_ADMINISTRACION, MENU_FINANZAS] },
   {
-    label: 'Operación & Servicios',
-    items: [
-      { id: 'clientes',    icon: Users,        label: 'Clientes',    desc: 'Cuentas corporativas, CUIT y sucursales' },
-      { id: 'crm',         icon: Radar,        label: 'CRM',         desc: 'Seguimiento de prospectos y oportunidades' },
-      { id: 'contratos',   icon: FileText,     label: 'Contratos',   desc: 'Acuerdos vigentes, SLAs y renovaciones' },
-      { id: 'agenda',      icon: CalendarDays, label: 'Agenda',      desc: 'Órdenes de trabajo y cronograma operativo' },
-      { id: 'personal',    icon: HardHat,      label: 'Personal',    desc: 'Dotación, legajos y asignación de puestos' },
-      { id: 'insumos',     icon: Package,      label: 'Insumos',     desc: 'Control de inventario, stock y reposición' },
-      { id: 'proveedores', icon: Factory,      label: 'Proveedores', desc: 'Directorio de compras y servicios externos' },
-      { id: 'asistencia',  icon: Clock,        label: 'Asistencia',  desc: 'Fichaje, horas por servicio e informe mensual' },
-      { id: 'vencimientos', icon: AlertTriangle, label: 'Vencimientos', desc: 'Documentación y obligaciones por vencer' },
-      { id: 'aumentos',    icon: TrendingUp,   label: 'Aumentos y abonos', desc: 'Actualización de contratos y abonos' },
-    ]
-  },
-  {
-    label: 'Administración & Finanzas',
-    items: [
-      { id: 'presupuestos', icon: Wallet,        label: 'Presupuestos',           desc: 'Cotizaciones comerciales y propuestas' },
-      { id: 'facturacion',  icon: Receipt,       label: 'Facturación',            desc: 'Emisión, cuentas corrientes y cobranzas' },
-      { id: 'finanzas',     icon: BarChart3,     label: 'Finanzas',               desc: 'Flujo de caja, ingresos y egresos' },
-      { id: 'costos',       icon: ClipboardList, label: 'Costos',                 desc: 'Costeo operativo por servicio y cliente' },
-      { id: 'sueldos',      icon: Briefcase,     label: 'Sueldos',                desc: 'Liquidación salarial y jornales' },
-      { id: 'f931',         icon: FileText,      label: 'F.931 (SUSS)',           desc: 'Declaración jurada de cargas sociales' },
-      { id: 'contabilidad', icon: Calculator,    label: 'Contabilidad',           desc: 'Asientos, impuestos, informes y cierre de períodos' },
-      { id: 'inversiones',  icon: Landmark,      label: 'Inversiones',            desc: 'Colocaciones y rendimientos' },
-    ]
-  },
-  {
-    label: 'Inteligencia & Auditoría',
+    label: 'Análisis y accesos',
     items: [
       { id: 'control',    icon: ClipboardCheck, label: 'Control y cierre', desc: 'Qué falta cargar o revisar para que los números cierren' },
-      { id: 'documentos', icon: FolderOpen,     label: 'Documentos',       desc: 'Archivo digital de facturas, cheques y contratos' },
+      { id: 'reportes',   icon: TrendingUp,     label: 'Reportes',         desc: 'Métricas gerenciales y rentabilidad' },
       { id: 'auditoria',  icon: ShieldCheck,    label: 'Auditoría',        desc: 'Registro de cambios y trazabilidad' },
-      { id: 'reportes', icon: TrendingUp, label: 'Reportes', desc: 'Métricas gerenciales y rentabilidad' },
-      { id: 'usuarios', icon: UserCog,    label: 'Usuarios', desc: 'Permisos del sistema y accesos' },
+      { id: 'usuarios',   icon: UserCog,        label: 'Usuarios',         desc: 'Permisos del sistema y accesos' },
     ]
   }
 ]
 
 const TODOS_LOS_ITEMS = GRUPOS_MENU.flatMap(g => g.items)
+// Pantallas individuales (solapas + accesos sueltos): buscador Ctrl+K y tablero
+const ITEMS_BUSQUEDA = TODOS_LOS_ITEMS.flatMap(i => (i.tabs ? i.tabs.map(t => ({ ...t, desc: `${i.label} · ${t.desc}` })) : [i]))
+// Pantalla -> módulo que la contiene (alertas, buscador y enlaces antiguos siguen funcionando)
+const TAB_A_MODULO = Object.fromEntries(TODOS_LOS_ITEMS.flatMap(i => (i.tabs || []).map(t => [t.id, i.id])))
 
 const alertaEstilo = {
   danger:  { dot: '#BE123C', bg: '#FFF1F2', text: '#BE123C', label: 'Crítico' },
@@ -150,6 +160,8 @@ function obtenerRangosPeriodo() {
 function Dashboard({ user }) {
   const [seccionActiva, setSeccionActiva] = useState('inicio')
   const [vistaFinanzasInicial, setVistaFinanzasInicial] = useState('movimientos')
+  const [finClave, setFinClave] = useState(0)
+  const [tabsModulo, setTabsModulo] = useState({})
   const [menuAbierto, setMenuAbierto] = useState(false)
   // Etiqueta flotante inmediata al pasar el cursor por un ícono del menú contraído
   const [tipMenu, setTipMenu] = useState(null)
@@ -556,12 +568,14 @@ function Dashboard({ user }) {
   const menuVisible = useMemo(() => {
     return GRUPOS_MENU.map(g => ({
       ...g,
-      items: g.items.filter(i => puede(i.id))
+      items: g.items
+        .map(i => (i.tabs ? { ...i, tabs: i.tabs.filter(t => puede(t.id)) } : i))
+        .filter(i => (i.tabs ? i.tabs.length > 0 : puede(i.id)))
     })).filter(g => g.items.length > 0)
   }, [esAdmin, modulosUsuario])
 
   const todosItemsDisponibles = useMemo(() => {
-    return TODOS_LOS_ITEMS.filter(i => puede(i.id))
+    return ITEMS_BUSQUEDA.filter(i => puede(i.id))
   }, [esAdmin, modulosUsuario])
 
   const resultadosBusqueda = useMemo(() => {
@@ -599,9 +613,20 @@ function Dashboard({ user }) {
     if (modulo === 'conciliacion') { modulo = 'finanzas'; vistaFinanzas = 'conciliacion' }
     if (modulo === 'finanzas') {
       setVistaFinanzasInicial(vistaFinanzas || 'movimientos')
+      setFinClave(k => k + 1)
     }
-    setSeccionActiva(modulo)
+    const contenedor = TAB_A_MODULO[modulo]
+    if (contenedor) {
+      setTabsModulo(t => ({ ...t, [contenedor]: modulo }))
+      setSeccionActiva(contenedor)
+    } else {
+      setSeccionActiva(modulo)
+    }
     setMenuMovilAbierto(false)
+  }
+  // Clic en el menú: un módulo se abre en la última solapa que se usó
+  const abrirItem = item => {
+    if (item.tabs) { setSeccionActiva(item.id); setMenuMovilAbierto(false) } else navegarModulo(item.id, 'movimientos')
   }
 
   if (!rolCargado) {
@@ -698,12 +723,12 @@ function Dashboard({ user }) {
                       {grupo.items.map((item) => {
                         const Icon = item.icon
                         const activo = seccionActiva === item.id
-                        const cantAlertas = conteoAlertasPorModulo[item.id] || 0
+                        const cantAlertas = item.tabs ? item.tabs.reduce((n, t) => n + (conteoAlertasPorModulo[t.id] || 0), 0) : (conteoAlertasPorModulo[item.id] || 0)
                         return (
                           <button
                             key={item.id}
                             type="button"
-                            onClick={() => { setTipMenu(null); navegarModulo(item.id, 'movimientos') }}
+                            onClick={() => { setTipMenu(null); abrirItem(item) }}
                             aria-label={item.label}
                             onMouseEnter={e => { if (!menuAbierto) { const r = e.currentTarget.getBoundingClientRect(); setTipMenu({ label: item.label, desc: item.desc, top: r.top + r.height / 2, left: r.right + 12 }) } }}
                             onMouseLeave={() => setTipMenu(null)}
@@ -1058,32 +1083,41 @@ function Dashboard({ user }) {
                 />
               ) : (
                 <div className="sg-main overflow-x-auto">
-                  {seccionActiva === 'clientes' && <Clientes />}
-                  {seccionActiva === 'crm' && <CRM />}
-                  {seccionActiva === 'contratos' && <Contratos />}
-                  {seccionActiva === 'personal' && <Personal />}
-                  {seccionActiva === 'agenda' && <Agenda />}
-                  {seccionActiva === 'presupuestos' && <Presupuestos />}
-                  {seccionActiva === 'facturacion' && puede('facturacion') && <Facturacion />}
-                  {seccionActiva === 'insumos' && <Insumos />}
-                  {seccionActiva === 'finanzas' && puede('finanzas') && (
-                    <Finanzas vistaInicial={vistaFinanzasInicial} />
-                  )}
-                  {seccionActiva === 'conciliacion' && puede('conciliacion') && (
-                    <Finanzas vistaInicial="conciliacion" />
-                  )}
-                  {seccionActiva === 'costos' && puede('costos') && <Costos />}
-                  {seccionActiva === 'sueldos' && puede('sueldos') && <Sueldos />}
-                  {seccionActiva === 'f931' && puede('f931') && <Formulario931 />}
-                  {seccionActiva === 'contabilidad' && puede('contabilidad') && <Contabilidad />}
-                  {seccionActiva === 'inversiones' && puede('inversiones') && <Inversiones />}
-                  {seccionActiva === 'asistencia' && puede('asistencia') && <Asistencia />}
-                  {seccionActiva === 'vencimientos' && puede('vencimientos') && <Vencimientos />}
-                  {seccionActiva === 'aumentos' && puede('aumentos') && <AumentosContratos />}
+                  {(() => {
+                    const mod = menuVisible.flatMap(g => g.items).find(i => i.tabs && i.id === seccionActiva)
+                    if (!mod) return null
+                    const activa = mod.tabs.some(t => t.id === tabsModulo[mod.id]) ? tabsModulo[mod.id] : mod.tabs[0].id
+                    return (
+                      <ModuloTabs
+                        titulo={mod.label}
+                        tabs={mod.tabs.map(t => [t.id, t.label, t.icon])}
+                        activa={activa}
+                        onCambiar={id => setTabsModulo(t => ({ ...t, [mod.id]: id }))}
+                      >
+                        {activa === 'clientes' && <Clientes />}
+                        {activa === 'contratos' && <Contratos />}
+                        {activa === 'vencimientos' && <Vencimientos />}
+                        {activa === 'aumentos' && <AumentosContratos />}
+                        {activa === 'crm' && <CRM />}
+                        {activa === 'presupuestos' && <Presupuestos />}
+                        {activa === 'agenda' && <Agenda />}
+                        {activa === 'insumos' && <Insumos />}
+                        {activa === 'asistencia' && <Asistencia />}
+                        {activa === 'proveedores' && <Proveedores />}
+                        {activa === 'personal' && <Personal />}
+                        {activa === 'sueldos' && <Sueldos />}
+                        {activa === 'f931' && <Formulario931 />}
+                        {activa === 'contabilidad' && <Contabilidad />}
+                        {activa === 'documentos' && <Documentos />}
+                        {activa === 'finanzas' && <Finanzas key={finClave} vistaInicial={vistaFinanzasInicial} />}
+                        {activa === 'facturacion' && <Facturacion />}
+                        {activa === 'costos' && <Costos />}
+                        {activa === 'inversiones' && <Inversiones />}
+                      </ModuloTabs>
+                    )
+                  })()}
                   {seccionActiva === 'auditoria' && puede('auditoria') && <Auditoria />}
                   {seccionActiva === 'control' && puede('control') && <ControlDatos onIr={id => navegarModulo(id, 'movimientos')} />}
-                  {seccionActiva === 'documentos' && puede('documentos') && <Documentos />}
-                  {seccionActiva === 'proveedores' && <Proveedores />}
                   {seccionActiva === 'reportes' && <Reportes />}
                   {seccionActiva === 'usuarios' && esAdmin && <Usuarios />}
                 </div>
@@ -1159,7 +1193,7 @@ function Dashboard({ user }) {
                             <button
                               key={item.id}
                               type="button"
-                              onClick={() => navegarModulo(item.id, 'movimientos')}
+                              onClick={() => abrirItem(item)}
                               className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium ${
                                 activo
                                   ? 'bg-[#3B66F5] text-white'
