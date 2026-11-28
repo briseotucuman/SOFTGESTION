@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabase.js'
 import { s } from '../estilos.js'
 import { Download } from 'lucide-react'
+import { esMovimientoAjuste } from '../finanzasUtils.js'
 
 const ars = n => Number(n || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 })
 const pct = n => (Number.isFinite(n) ? n.toFixed(1).replace('.', ',') + '%' : '—')
@@ -26,7 +27,7 @@ export default function RentabilidadClientes() {
       supabase.from('facturas').select('cliente_id, subtotal, total, fecha_emision').neq('estado', 'anulada').gte('fecha_emision', desde),
       supabase.from('facturas_compra').select('id, cliente_id, numero_factura, concepto, subtotal, total, fecha_emision, proveedores(razon_social)').neq('estado', 'anulada').gte('fecha_emision', desde),
       supabase.from('costos_variables').select('cliente_id, monto, nombre, fecha').gte('fecha', desde),
-      supabase.from('movimientos_financieros').select('cliente_id, tipo, monto, factura_id, descripcion, fecha').not('cliente_id', 'is', null).is('factura_id', null).gte('fecha', desde),
+      supabase.from('movimientos_financieros').select('cliente_id, tipo, monto, factura_id, descripcion, fecha, categoria').not('cliente_id', 'is', null).is('factura_id', null).gte('fecha', desde),
       supabase.from('liquidaciones_sueldo').select('empleado_id, total_bruto, costo_empleador, periodo').gte('periodo', desdePer),
       supabase.from('costos_fijos').select('monto, frecuencia, mes').eq('activo', true).gte('mes', desdePer),
       supabase.from('empleados').select('id, salario_base'),
@@ -49,7 +50,7 @@ export default function RentabilidadClientes() {
     d.fa.forEach(f => { get(f.cliente_id).ventas += Number(f.subtotal ?? f.total) })
     d.fc.filter(f => f.cliente_id).forEach(f => { const x = get(f.cliente_id); const m = Number(f.subtotal ?? f.total); x.compras += m; x.lineas.push({ t: 'Compra', det: `${f.proveedores?.razon_social || ''} ${f.concepto || f.numero_factura || ''}`.trim(), monto: m, fecha: f.fecha_emision }) })
     d.cv.filter(c => c.cliente_id).forEach(c => { const x = get(c.cliente_id); x.variables += Number(c.monto); x.lineas.push({ t: 'Costo variable', det: c.nombre, monto: Number(c.monto), fecha: c.fecha }) })
-    d.mv.forEach(m => {
+    d.mv.filter(m => !esMovimientoAjuste(m)).forEach(m => {
       const x = get(m.cliente_id)
       if (m.tipo === 'egreso') { x.otrosEgr += Number(m.monto); x.lineas.push({ t: 'Egreso imputado', det: m.descripcion, monto: Number(m.monto), fecha: m.fecha }) }
       else x.otrosIng += Number(m.monto)

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import ImportarARCA from './ImportarARCA.jsx'
 import ConciliacionBancaria from './ConciliacionBancaria.jsx'
-import { esCuentaBancaria } from '../finanzasUtils.js'
+import { esCuentaBancaria, esMovimientoAjuste } from '../finanzasUtils.js'
 import Compromisos from './Compromisos.jsx'
 import Resultados from './Resultados.jsx'
 import ResumenSemanal from './ResumenSemanal.jsx'
@@ -63,7 +63,7 @@ function Finanzas({ vistaInicial = 'movimientos' }) {
     fecha: new Date().toISOString().split('T')[0],
     tipo: 'ingreso', categoria: '', descripcion: '',
     monto: '', cuenta_id: '', comprobante: '',
-    forma_pago: 'Efectivo', factura_id: '', cliente_id: ''
+    forma_pago: 'Efectivo', factura_id: '', cliente_id: '', cuenta_origen_id: ''
   })
   const [formCuenta, setFormCuenta] = useState({ banco: '', tipo: 'caja_ahorro', numero: '', cbu: '', saldo: '0' })
 
@@ -332,12 +332,32 @@ function Finanzas({ vistaInicial = 'movimientos' }) {
 
   function cancelar() {
     setMostrarForm(false); setEditando(null)
-    setForm({ fecha: new Date().toISOString().split('T')[0], tipo: 'ingreso', categoria: '', descripcion: '', monto: '', cuenta_id: '', comprobante: '', forma_pago: 'Efectivo', factura_id: '', cliente_id: '' })
+    setForm({ fecha: new Date().toISOString().split('T')[0], tipo: 'ingreso', categoria: '', descripcion: '', monto: '', cuenta_id: '', comprobante: '', forma_pago: 'Efectivo', factura_id: '', cliente_id: '', cuenta_origen_id: '' })
   }
 
   async function guardarMovimiento(e) {
     e.preventDefault()
-    const datos = { ...form, monto: parseFloat(form.monto), cuenta_id: form.cuenta_id || null, factura_id: form.factura_id || null, cliente_id: form.cliente_id || null }
+    if (form.tipo === 'interno') {
+      const monto = parseFloat(form.monto)
+      if (!(monto > 0)) { alert('Ingresá un monto mayor a cero'); return }
+      if (!form.cuenta_id) { alert('Elegí la cuenta destino'); return }
+      if (form.cuenta_origen_id && form.cuenta_origen_id === form.cuenta_id) { alert('La cuenta origen y destino no pueden ser la misma'); return }
+      const tag = 'INT-' + Date.now().toString(36).toUpperCase()
+      const base = { fecha: form.fecha, monto, categoria: 'Transferencia entre cuentas', forma_pago: 'Transferencia interna', comprobante: tag,
+        descripcion: form.descripcion || (form.cuenta_origen_id ? 'Movimiento interno entre cuentas' : 'Depósito de efectivo en cuenta') }
+      const filas = []
+      if (form.cuenta_origen_id) filas.push({ ...base, tipo: 'egreso', cuenta_id: form.cuenta_origen_id })
+      filas.push({ ...base, tipo: 'ingreso', cuenta_id: form.cuenta_id })
+      const { error } = await supabase.from('movimientos_financieros').insert(filas)
+      if (error) { alert('Error: ' + error.message); return }
+      for (const f of filas) await ajustarSaldo(f.cuenta_id, efectoEnSaldo(f.tipo, f.monto))
+      cancelar()
+      await cargarDatos()
+      emitirCambioDatos('finanzas')
+      return
+    }
+    const { cuenta_origen_id: _o, ...formSin } = form
+    const datos = { ...formSin, monto: parseFloat(form.monto), cuenta_id: form.cuenta_id || null, factura_id: form.factura_id || null, cliente_id: form.cliente_id || null }
     if (editando) {
       if (editando.cuenta_id) await ajustarSaldo(editando.cuenta_id, -efectoEnSaldo(editando.tipo, editando.monto))
       const { error } = await supabase.from('movimientos_financieros').update(datos).eq('id', editando.id)
@@ -358,6 +378,13 @@ function Finanzas({ vistaInicial = 'movimientos' }) {
 
   async function eliminarMovimiento(m) {
     if (!confirm('¿Eliminar este movimiento?')) return
+    if (esMovimientoAjuste(m) && String(m.comprobante || '').startsWith('INT-')) {
+      const { data: par } = await supabase.from('movimientos_financieros').select('*').eq('comprobante', m.comprobante).neq('id', m.id)
+      for (const o of par || []) {
+        if (o.cuenta_id) await ajustarSaldo(o.cuenta_id, -efectoEnSaldo(o.tipo, o.monto))
+        await supabase.from('movimientos_financieros').delete().eq('id', o.id)
+      }
+    }
     if (m.cuenta_id) await ajustarSaldo(m.cuenta_id, -efectoEnSaldo(m.tipo, m.monto))
     await supabase.from('movimientos_financieros').delete().eq('id', m.id)
     await cargarDatos()
@@ -604,8 +631,8 @@ function Finanzas({ vistaInicial = 'movimientos' }) {
   }
 
   const movMes = movimientos.filter(m => m.fecha && m.fecha.startsWith(filtroMes))
-  const totalIngresos = movMes.filter(m => m.tipo === 'ingreso').reduce((a, m) => a + Number(m.monto), 0)
-  const totalEgresos = movMes.filter(m => m.tipo === 'egreso').reduce((a, m) => a + Number(m.monto), 0)
+  const totalIngresos = movMes.filter(m => m.tipo === 'ingreso' && !esMovimientoAjuste(m)).reduce((a, m) => a + Number(m.monto), 0)
+  const totalEgresos = movMes.filter(m => m.tipo === 'egreso' && !esMovimientoAjuste(m)).reduce((a, m) => a + Number(m.monto), 0)
   const balance = totalIngresos - totalEgresos
   const saldoTotal = cuentas.reduce((a, ct) => a + Number(ct.saldo), 0)
   const flujoProyectado = porCobrar - porPagar
@@ -778,11 +805,17 @@ function Finanzas({ vistaInicial = 'movimientos' }) {
               <div><label style={s.label}>Fecha</label><input type="date" style={s.input} value={form.fecha} onChange={e => setForm({...form, fecha: e.target.value})} required /></div>
               <div>
                 <label style={s.label}>Tipo</label>
-                <select style={s.input} value={form.tipo} onChange={e => setForm({...form, tipo: e.target.value, categoria: '', factura_id: ''})}>
+                <select style={s.input} value={form.tipo} onChange={e => setForm({...form, tipo: e.target.value, categoria: '', factura_id: '', cuenta_origen_id: ''})}>
                   <option value="ingreso">Ingreso</option>
                   <option value="egreso">Egreso</option>
+                  {!editando && <option value="interno">Movimiento interno (depósito de efectivo / entre cuentas)</option>}
                 </select>
               </div>
+              {form.tipo === 'interno' ? (
+                <div style={{ gridColumn: '1 / -1', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '10px 12px', fontSize: 13, color: '#1e40af' }}>
+                  Solo mueve fondos: no se cuenta como ingreso ni egreso en resultados ni totales. Dejá el origen vacío si sale de efectivo/caja.
+                </div>
+              ) : (<>
               <div>
                 <label style={s.label}>Categoría</label>
                 <select style={s.input} value={form.categoria} onChange={e => setForm({...form, categoria: e.target.value})} required>
@@ -803,9 +836,19 @@ function Finanzas({ vistaInicial = 'movimientos' }) {
                   {FORMAS_PAGO.map(f => <option key={f} value={f}>{f}</option>)}
                 </select>
               </div>
+              </>)}
+              {form.tipo === 'interno' && (
+                <div>
+                  <label style={s.label}>Cuenta origen</label>
+                  <select style={s.input} value={form.cuenta_origen_id} onChange={e => setForm({...form, cuenta_origen_id: e.target.value})}>
+                    <option value="">Efectivo / caja (sin cuenta)</option>
+                    {cuentas.map(ct => <option key={ct.id} value={ct.id}>{ct.banco} — {ct.tipo}</option>)}
+                  </select>
+                </div>
+              )}
               <div><label style={s.label}>Monto ($)</label><input type="number" style={s.input} value={form.monto} onChange={e => setForm({...form, monto: e.target.value})} required /></div>
               <div>
-                <label style={s.label}>Cuenta bancaria</label>
+                <label style={s.label}>{form.tipo === 'interno' ? 'Cuenta destino' : 'Cuenta bancaria'}</label>
                 <select style={s.input} value={form.cuenta_id} onChange={e => setForm({...form, cuenta_id: e.target.value})} required>
                   <option value="">Seleccionar cuenta</option>
                   {cuentas.map(ct => <option key={ct.id} value={ct.id}>{ct.banco} — {ct.tipo}</option>)}
@@ -1342,12 +1385,12 @@ function Finanzas({ vistaInicial = 'movimientos' }) {
                   {movMes.map((m, i) => (
                     <tr key={m.id} style={s.tablaFila(i)}>
                       <td style={{ ...s.tablaCell, whiteSpace: 'nowrap' }}>{new Date(m.fecha + 'T00:00:00').toLocaleDateString('es-AR')}</td>
-                      <td style={s.tablaCell}><span style={s.badge(m.tipo === 'ingreso' ? '#d1fae5' : '#fee2e2', m.tipo === 'ingreso' ? '#059669' : '#dc2626')}>{m.tipo}</span></td>
+                      <td style={s.tablaCell}>{esMovimientoAjuste(m) ? <span style={s.badge('#e2e8f0', '#475569')}>{m.tipo === 'ingreso' ? '↘ interno' : '↗ interno'}</span> : <span style={s.badge(m.tipo === 'ingreso' ? '#d1fae5' : '#fee2e2', m.tipo === 'ingreso' ? '#059669' : '#dc2626')}>{m.tipo}</span>}</td>
                       <td style={s.tablaCell}>{m.categoria || '—'}</td>
                       <td style={s.tablaCell}>{m.descripcion || '—'}{m.comprobante ? <div style={{ fontSize: '11px', color: '#94a3b8' }}>{m.comprobante}</div> : null}</td>
                       <td style={{ ...s.tablaCell, fontSize: '12px' }}>{(() => { const cl = clientes.find(x => x.id === m.cliente_id); return cl ? (cl.razon_social || cl.nombre_contacto) : '—' })()}</td>
                       <td style={{ ...s.tablaCell, fontSize: '12px' }}>{cuentas.find(ct => ct.id === m.cuenta_id)?.banco || '—'}<div style={{ fontSize: '11px', color: '#94a3b8' }}>{m.forma_pago || '—'}</div></td>
-                      <td style={{ ...s.tablaCellBold, textAlign: 'right', whiteSpace: 'nowrap', color: m.tipo === 'ingreso' ? '#059669' : '#dc2626' }}>{m.tipo === 'ingreso' ? '+' : '-'}{Number(m.monto).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' })}</td>
+                      <td style={{ ...s.tablaCellBold, textAlign: 'right', whiteSpace: 'nowrap', color: esMovimientoAjuste(m) ? '#64748b' : m.tipo === 'ingreso' ? '#059669' : '#dc2626' }}>{m.tipo === 'ingreso' ? '+' : '-'}{Number(m.monto).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' })}</td>
                       <td style={{
                         ...s.tablaCell,
                         position: 'static',
@@ -1360,7 +1403,7 @@ function Finanzas({ vistaInicial = 'movimientos' }) {
                         whiteSpace: 'nowrap'
                       }}>
                         <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
-                          <button style={{ ...s.btnPrimario(c.main), padding: '5px 10px', fontSize: '12px' }} onClick={() => abrirEdicion(m)} title="Editar"><Pencil size={14} /></button>
+                          {!String(m.comprobante || '').startsWith('INT-') && <button style={{ ...s.btnPrimario(c.main), padding: '5px 10px', fontSize: '12px' }} onClick={() => abrirEdicion(m)} title="Editar"><Pencil size={14} /></button>}
                           <button style={s.btnPeligro} onClick={() => eliminarMovimiento(m)} title="Eliminar"><Trash2 size={14} /></button>
                         </div>
                       </td>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabase.js'
 import { s } from '../estilos.js'
 import { Mail, MessageCircle, Copy } from 'lucide-react'
+import { esMovimientoAjuste } from '../finanzasUtils.js'
 
 const ars = n => Number(n || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 })
 const iso = d => d.toLocaleDateString('en-CA')
@@ -22,7 +23,7 @@ export default function ResumenSemanal() {
   useEffect(() => {
     let vivo = true
     Promise.all([
-      supabase.from('movimientos_financieros').select('fecha, tipo, monto').gte('fecha', iso(sumar(new Date(), -6))),
+      supabase.from('movimientos_financieros').select('fecha, tipo, monto, categoria').gte('fecha', iso(sumar(new Date(), -6))),
       supabase.from('facturas').select('id, numero_factura, total, fecha_vencimiento, estado, clientes(razon_social, nombre_contacto)').in('estado', ['emitida', 'pendiente', 'parcial', 'vencida']),
       supabase.from('pagos').select('factura_id, monto'),
       supabase.from('facturas_compra').select('id, numero_factura, total, fecha_vencimiento, estado, proveedores(razon_social)').neq('estado', 'pagada').neq('estado', 'anulada'),
@@ -40,8 +41,8 @@ export default function ResumenSemanal() {
   const texto = useMemo(() => {
     if (!d.mv) return ''
     const hoy = iso(new Date()), en7 = iso(sumar(new Date(), 7))
-    const ingresos = d.mv.filter(m => m.tipo === 'ingreso').reduce((a, m) => a + Number(m.monto), 0)
-    const egresos = d.mv.filter(m => m.tipo === 'egreso').reduce((a, m) => a + Number(m.monto), 0)
+    const ingresos = d.mv.filter(m => m.tipo === 'ingreso' && !esMovimientoAjuste(m)).reduce((a, m) => a + Number(m.monto), 0)
+    const egresos = d.mv.filter(m => m.tipo === 'egreso' && !esMovimientoAjuste(m)).reduce((a, m) => a + Number(m.monto), 0)
     const cobrado = {}; d.pg.forEach(p => { cobrado[p.factura_id] = (cobrado[p.factura_id] || 0) + Number(p.monto) })
     const pagadoC = {}; d.pc.forEach(p => { pagadoC[p.factura_compra_id] = (pagadoC[p.factura_compra_id] || 0) + Number(p.monto) })
     const porCobrar = d.fa.map(f => ({ ...f, saldo: Number(f.total) - (cobrado[f.id] || 0) })).filter(f => f.saldo > 0.5)

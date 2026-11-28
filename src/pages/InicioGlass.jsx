@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabase.js'
 import { RefreshCw, ArrowUpRight, ChevronDown, ChevronUp } from 'lucide-react'
+import { esMovimientoAjuste } from '../finanzasUtils.js'
 
 const ars = n => Number(n || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 })
 const corto = n => { const v = Number(n || 0); return Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(1).replace('.', ',')}M` : Math.abs(v) >= 1e3 ? `$${Math.round(v / 1e3)}k` : `$${Math.round(v)}` }
@@ -53,7 +54,7 @@ export default function InicioGlass({ kpis, metrica, alertas, esAdmin, nombre, f
     const en7 = iso(sumar(hoy, 6))
     Promise.all([
       supabase.from('facturas').select('subtotal, total, fecha_emision, fecha_vencimiento, estado, numero_factura').neq('estado', 'anulada').gte('fecha_emision', desde6),
-      supabase.from('movimientos_financieros').select('tipo, monto').gte('fecha', ini),
+      supabase.from('movimientos_financieros').select('tipo, monto, categoria').gte('fecha', ini),
       supabase.from('cuentas_bancarias').select('saldo').eq('activa', true),
       supabase.from('facturas').select('total, fecha_vencimiento, estado').in('estado', ['emitida', 'pendiente', 'parcial', 'vencida']),
       supabase.from('facturas_compra').select('total, fecha_vencimiento, estado').neq('estado', 'pagada').neq('estado', 'anulada'),
@@ -71,8 +72,8 @@ export default function InicioGlass({ kpis, metrica, alertas, esAdmin, nombre, f
     const meses = Array.from({ length: 6 }, (_, i) => { const x = new Date(hoy.getFullYear(), hoy.getMonth() - 5 + i, 1); return { k: iso(x).slice(0, 7), n: MES[x.getMonth()], v: 0 } })
     f.ventas.forEach(v => { const m = meses.find(x => x.k === String(v.fecha_emision).slice(0, 7)); if (m) m.v += Number(v.subtotal ?? v.total) })
     const max = Math.max(...meses.map(m => m.v), 1)
-    const ing = f.mov.filter(m => m.tipo === 'ingreso').reduce((a, m) => a + Number(m.monto), 0)
-    const egr = f.mov.filter(m => m.tipo === 'egreso').reduce((a, m) => a + Number(m.monto), 0)
+    const ing = f.mov.filter(m => m.tipo === 'ingreso' && !esMovimientoAjuste(m)).reduce((a, m) => a + Number(m.monto), 0)
+    const egr = f.mov.filter(m => m.tipo === 'egreso' && !esMovimientoAjuste(m)).reduce((a, m) => a + Number(m.monto), 0)
     const porCobrar = f.porCobrar.reduce((a, x) => a + Number(x.total), 0)
     const porPagar = f.porPagar.reduce((a, x) => a + Number(x.total), 0)
     const saldo = f.cuentas.reduce((a, c) => a + Number(c.saldo), 0)

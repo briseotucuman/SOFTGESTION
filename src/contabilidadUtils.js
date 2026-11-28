@@ -188,6 +188,7 @@ export async function generarAsientos({ desde, hasta, regenerar = false, usuario
   mv.forEach(m => {
     const desc = m.descripcion || ''
     if (m.factura_id) return
+    if (m.categoria === 'Transferencia entre cuentas') return // movimiento interno: no es resultado
     if (m.tipo === 'ingreso' && m.categoria === 'Cobranzas') return
     if (m.tipo === 'egreso' && (m.categoria === 'Insumos' || m.categoria === 'Pago a proveedores' || /^pago (con cheque|factura)/i.test(desc))) return
     const monto = r2(m.monto)

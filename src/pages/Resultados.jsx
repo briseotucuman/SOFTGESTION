@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabase.js'
 import { s } from '../estilos.js'
 import { Download } from 'lucide-react'
+import { esMovimientoAjuste } from '../finanzasUtils.js'
 
 const ars = n => Number(n || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 })
 const pct = n => (Number.isFinite(n) ? n.toFixed(1).replace('.', ',') + '%' : '—')
@@ -31,7 +32,7 @@ export default function Resultados() {
       supabase.from('facturas_compra').select('id, fecha_emision, fecha_vencimiento, subtotal, total, estado').neq('estado', 'anulada'),
       supabase.from('liquidaciones_sueldo').select('periodo, total_bruto, costo_empleador'),
       supabase.from('costos_fijos').select('monto, frecuencia, mes').eq('activo', true),
-      supabase.from('movimientos_financieros').select('fecha, tipo, monto'),
+      supabase.from('movimientos_financieros').select('fecha, tipo, monto, categoria'),
       supabase.from('pagos').select('factura_id, monto, monto_retenciones'),
       supabase.from('cuentas_bancarias').select('saldo, activa').eq('activa', true)
     ]).then(res => {
@@ -60,7 +61,7 @@ export default function Resultados() {
       else suma(fijos, c.mes, c.monto)
     })
     const ing = {}, egr = {}
-    d.mv.forEach(m => suma(m.tipo === 'ingreso' ? ing : egr, mesDe(m.fecha), m.monto))
+    d.mv.filter(m => !esMovimientoAjuste(m)).forEach(m => suma(m.tipo === 'ingreso' ? ing : egr, mesDe(m.fecha), m.monto))
 
     // Saldos abiertos para proyección
     const cobrado = {}

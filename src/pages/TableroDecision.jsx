@@ -3,6 +3,7 @@ import { supabase } from '../supabase.js'
 import { s, paleta } from '../estilos.js'
 import { construirItems, isoLocal, diasEntre, sumarMesesYM } from '../proyeccionCaja.js'
 import { RefreshCw, TrendingUp, TrendingDown, AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { esMovimientoAjuste } from '../finanzasUtils.js'
 
 const ars = n => Number(n || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 })
 const corto = n => { const a = Math.abs(n); const t = a >= 1e6 ? (a / 1e6).toFixed(1).replace('.', ',') + ' M' : a >= 1e3 ? Math.round(a / 1e3) + ' mil' : String(Math.round(a)); return (n < 0 ? '-' : '') + '$' + t }
@@ -33,7 +34,7 @@ export default function TableroDecision() {
       supabase.from('costos_fijos').select('nombre, monto, frecuencia, mes').eq('activo', true),
       supabase.from('liquidaciones_sueldo').select('total_neto, total_bruto, costo_empleador, estado, fecha_pago, periodo'),
       supabase.from('cuentas_bancarias').select('saldo').eq('activa', true),
-      supabase.from('movimientos_financieros').select('tipo, monto, fecha').gte('fecha', desde),
+      supabase.from('movimientos_financieros').select('tipo, monto, fecha, categoria').gte('fecha', desde),
       supabase.from('clientes').select('id, razon_social, nombre_contacto')
     ])
     const err = r.find(x => x.error); setError(err ? err.error.message : '')
@@ -54,7 +55,7 @@ export default function TableroDecision() {
     fc.forEach(f => { const m = String(f.fecha_emision).slice(0, 7); if (serie[m]) serie[m].compras += neto(f) })
     li.forEach(l => { const m = String(l.periodo).slice(0, 7); if (serie[m]) serie[m].personal += Number(l.costo_empleador ?? l.total_bruto ?? 0) })
     cf.forEach(c => { const m = String(c.mes).slice(0, 7); if (serie[m]) serie[m].fijos += c.frecuencia === 'anual' ? Number(c.monto) / 12 : Number(c.monto) })
-    mv.forEach(x => { const m = String(x.fecha).slice(0, 7); if (!serie[m]) return; if (x.tipo === 'ingreso') serie[m].entradas += Number(x.monto); else serie[m].salidas += Number(x.monto) })
+    mv.filter(x => !esMovimientoAjuste(x)).forEach(x => { const m = String(x.fecha).slice(0, 7); if (!serie[m]) return; if (x.tipo === 'ingreso') serie[m].entradas += Number(x.monto); else serie[m].salidas += Number(x.monto) })
     meses.forEach(m => { const x = serie[m]; x.resultado = x.ventas - x.compras - x.personal - x.fijos })
 
     // ---------- Proyección de caja a 90 días (semanal) ----------
