@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, MotionConfig, motion as Motion } from 'framer-motion'
 import { supabase, escucharCambiosDatos } from './supabase.js'
 import {
@@ -150,6 +151,8 @@ function Dashboard({ user }) {
   const [seccionActiva, setSeccionActiva] = useState('inicio')
   const [vistaFinanzasInicial, setVistaFinanzasInicial] = useState('movimientos')
   const [menuAbierto, setMenuAbierto] = useState(false)
+  // Etiqueta flotante inmediata al pasar el cursor por un ícono del menú contraído
+  const [tipMenu, setTipMenu] = useState(null)
   const [notifAbierto, setNotifAbierto] = useState(false)
   const [perfilAbierto, setPerfilAbierto] = useState(false)
   const [menuMovilAbierto, setMenuMovilAbierto] = useState(false)
@@ -700,8 +703,12 @@ function Dashboard({ user }) {
                           <button
                             key={item.id}
                             type="button"
-                            onClick={() => navegarModulo(item.id, 'movimientos')}
-                            title={!menuAbierto ? item.label : undefined}
+                            onClick={() => { setTipMenu(null); navegarModulo(item.id, 'movimientos') }}
+                            aria-label={item.label}
+                            onMouseEnter={e => { if (!menuAbierto) { const r = e.currentTarget.getBoundingClientRect(); setTipMenu({ label: item.label, desc: item.desc, top: r.top + r.height / 2, left: r.right + 12 }) } }}
+                            onMouseLeave={() => setTipMenu(null)}
+                            onFocus={e => { if (!menuAbierto) { const r = e.currentTarget.getBoundingClientRect(); setTipMenu({ label: item.label, desc: item.desc, top: r.top + r.height / 2, left: r.right + 12 }) } }}
+                            onBlur={() => setTipMenu(null)}
                             className={`relative w-full h-10 rounded-full flex items-center ${
                               menuAbierto ? 'px-3 gap-3 justify-between' : 'justify-center'
                             } transition-colors ${
@@ -740,6 +747,18 @@ function Dashboard({ user }) {
                 ))}
               </nav>
             </div>
+
+            {tipMenu && !menuAbierto && createPortal(
+              <div
+                role="tooltip"
+                style={{ position: 'fixed', top: tipMenu.top, left: tipMenu.left, transform: 'translateY(-50%)', zIndex: 80, pointerEvents: 'none' }}
+                className="rounded-xl bg-[#18191C] text-white px-3 py-2 shadow-xl border border-white/10 max-w-[240px]"
+              >
+                <div className="text-xs font-semibold">{tipMenu.label}</div>
+                {tipMenu.desc && <div className="text-[10.5px] text-zinc-400 mt-0.5 leading-snug">{tipMenu.desc}</div>}
+              </div>,
+              document.body
+            )}
 
             {/* Pie del sidebar: Expandir/Contraer y Cerrar sesión */}
             <div className="pt-3 border-t border-white/10 flex flex-col gap-2 items-center">
