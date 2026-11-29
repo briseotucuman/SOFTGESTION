@@ -6,6 +6,7 @@ import Dashboard from './Dashboard.jsx'
 import SolicitudInsumos from './SolicitudInsumos.jsx'
 import Marcar from './Marcar.jsx'
 import Validar from './Validar.jsx'
+import Acta from './Acta.jsx'
 
 function AppPrivada() {
   const [session, setSession] = useState(null)
@@ -51,6 +52,7 @@ function App() {
         <Route path="/solicitud-insumos" element={<SolicitudInsumos />} />
         <Route path="/marcar/:token" element={<Marcar />} />
         <Route path="/validar/:token" element={<Validar />} />
+        <Route path="/acta/:token" element={<Acta />} />
         <Route path="*" element={<AppPrivada />} />
       </Routes>
     </BrowserRouter>

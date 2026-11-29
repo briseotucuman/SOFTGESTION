@@ -33,6 +33,7 @@ import Contabilidad from './pages/Contabilidad.jsx'
 import AumentosContratos from './pages/AumentosContratos.jsx'
 import Vencimientos from './pages/Vencimientos.jsx'
 import Asistencia from './pages/Asistencia.jsx'
+import Calidad from './pages/Calidad.jsx'
 import Inversiones from './pages/Inversiones.jsx'
 import Formulario931 from './pages/Formulario931.jsx'
 import Auditoria from './pages/Auditoria.jsx'
@@ -41,7 +42,7 @@ import Documentos from './pages/Documentos.jsx'
 import ModuloTabs from './ModuloTabs.jsx'
 
 // Módulos restringidos a rol admin (coincide con las políticas RLS en Supabase)
-const SOLO_ADMIN = ['control', 'documentos', 'facturacion', 'finanzas', 'conciliacion', 'costos', 'sueldos', 'contabilidad', 'f931', 'inversiones', 'auditoria', 'aumentos', 'asistencia', 'vencimientos', 'usuarios']
+const SOLO_ADMIN = ['control', 'documentos', 'facturacion', 'finanzas', 'conciliacion', 'costos', 'sueldos', 'contabilidad', 'f931', 'inversiones', 'auditoria', 'aumentos', 'asistencia', 'calidad', 'vencimientos', 'usuarios']
 // Permiso por módulo para usuarios no admin (usuarios_sistema.modulos)
 const PERMISO_MODULO = { finanzas: 'finanzas', facturacion: 'finanzas', costos: 'finanzas', conciliacion: 'finanzas', sueldos: 'sueldos', f931: 'sueldos', documentos: 'documentos' }
 
@@ -57,10 +58,11 @@ const MENU_PIPELINE = { id: 'pipeline', icon: Radar, label: 'Pipeline', desc: 'P
   T('crm', Radar, 'Pipeline', 'Seguimiento de prospectos y oportunidades'),
   T('presupuestos', Wallet, 'Presupuestos', 'Cotizaciones comerciales y propuestas'),
 ] }
-const MENU_OPERACIONES = { id: 'operaciones', icon: CalendarDays, label: 'Operaciones', desc: 'Agenda de servicios, insumos y asistencia', tabs: [
+const MENU_OPERACIONES = { id: 'operaciones', icon: CalendarDays, label: 'Operaciones', desc: 'Agenda, insumos, asistencia y calidad', tabs: [
   T('agenda', CalendarDays, 'Agenda de servicios', 'Órdenes de trabajo y cronograma operativo'),
   T('insumos', Package, 'Insumos y stock', 'Control de inventario, stock y reposición'),
   T('asistencia', Clock, 'Asistencia', 'Fichaje, horas por servicio e informe mensual'),
+  T('calidad', ClipboardCheck, 'Calidad', 'Inspecciones con acta firmada, quejas y checklists'),
 ] }
 const MENU_ADMINISTRACION = { id: 'administracion', icon: Briefcase, label: 'Administración', desc: 'Proveedores, personal, sueldos, F.931 y contabilidad', tabs: [
   T('proveedores', Factory, 'Proveedores', 'Directorio de compras y servicios externos'),
@@ -1103,6 +1105,7 @@ function Dashboard({ user }) {
                         {activa === 'agenda' && <Agenda />}
                         {activa === 'insumos' && <Insumos />}
                         {activa === 'asistencia' && <Asistencia />}
+                        {activa === 'calidad' && <Calidad />}
                         {activa === 'proveedores' && <Proveedores />}
                         {activa === 'personal' && <Personal />}
                         {activa === 'sueldos' && <Sueldos />}

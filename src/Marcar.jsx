@@ -15,11 +15,17 @@ export default function Marcar() {
   const [resultado, setResultado] = useState(null)
   const [error, setError] = useState('')
   const [sinPermiso, setSinPermiso] = useState(false)
+  const [lists, setLists] = useState([])
+  const [abierto, setAbierto] = useState(null)
+  const [marcados, setMarcados] = useState({})
+  const [obsCk, setObsCk] = useState('')
+  const [msgCk, setMsgCk] = useState('')
 
   const cargar = useCallback(async () => {
     const { data, error: e } = await supabase.rpc('marcacion_info', { p_token: token })
     if (e) { setError('El sistema de marcación todavía no está habilitado. Avisá a administración.'); return }
     setInfo(data)
+    if (data?.ok) { const r = await supabase.rpc('checklist_empleado', { p_token: token }); setLists(r.data?.ok ? r.data.plantillas : []) }
     if (data?.ok && data.clientes?.length === 1) setCliente(data.clientes[0].id)
     if (data?.abierta?.cliente_id) setCliente(data.abierta.cliente_id)
   }, [token])
@@ -39,6 +45,13 @@ export default function Marcar() {
     setEnviando(false)
     if (e || !data?.ok) return setError(data?.error || 'No se pudo registrar. Probá de nuevo.')
     setResultado(data); cargar()
+  }
+
+  const guardarCk = async p => {
+    const items = p.items.map((texto, i) => ({ texto, ok: !!marcados[p.id + ':' + i] }))
+    const { data, error: e } = await supabase.rpc('guardar_checklist', { p_token: token, p_plantilla: p.id, p_items: items, p_obs: obsCk })
+    if (e || !data?.ok) return setMsgCk(data?.error || 'No se pudo guardar. Probá de nuevo.')
+    setMsgCk('✓ Checklist guardado'); setAbierto(null); setObsCk(''); cargar()
   }
 
   const base = { minHeight: '100vh', background: fondo, padding: '24px 16px', fontFamily: "'IBM Plex Sans', 'Segoe UI', sans-serif", display: 'flex', justifyContent: 'center', alignItems: 'flex-start' }
@@ -75,6 +88,31 @@ export default function Marcar() {
           {resultado && resultado.en_zona === false && <div style={{ marginTop: 8, background: '#fef3c7', color: '#92400e', borderRadius: 12, padding: '10px 12px', fontSize: 13, textAlign: 'center' }}>⚠️ Marcaste a unos {resultado.distancia} m del lugar de trabajo. Quedó registrado y se avisa a administración para revisarlo.</div>}
           {resultado && resultado.sin_ubicacion && <div style={{ marginTop: 8, background: '#fef3c7', color: '#92400e', borderRadius: 12, padding: '10px 12px', fontSize: 13, textAlign: 'center' }}>⚠️ No se pudo obtener tu ubicación{sinPermiso ? ': el permiso está bloqueado. Activá "Ubicación" para este sitio en los ajustes del navegador' : ': activá el GPS / ubicación del celular'} para que tu marca quede verificada. Esta quedó registrada y se avisa a administración.</div>}
           {error && <div style={{ marginTop: 14, textAlign: 'center', color: '#be123c' }}>{error}</div>}
+          {abierta && lists.length > 0 && (
+            <div style={{ marginTop: 18, borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
+              <b style={{ fontSize: 14 }}>Checklists de hoy</b>
+              {msgCk && <div style={{ color: msgCk.startsWith('✓') ? '#15803d' : '#be123c', fontSize: 13, marginTop: 4 }}>{msgCk}</div>}
+              {lists.map(p => (
+                <div key={p.id} style={{ marginTop: 8, border: '1px solid #e2e8f0', borderRadius: 14, padding: 10, background: '#fff' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} onClick={() => !p.hecho && setAbierto(abierto === p.id ? null : p.id)}>
+                    <div style={{ flex: 1 }}><div style={{ fontWeight: 600 }}>{p.nombre}</div><div style={{ fontSize: 12, color: '#64748b' }}>{p.cliente}</div></div>
+                    {p.hecho ? <span style={{ color: '#15803d', fontWeight: 600, fontSize: 13 }}>✓ Hecho</span> : <span style={{ color: '#2563eb', fontSize: 13 }}>{abierto === p.id ? 'Cerrar' : 'Completar'}</span>}
+                  </div>
+                  {abierto === p.id && (
+                    <div style={{ marginTop: 8 }}>
+                      {p.items.map((tx, i) => (
+                        <label key={i} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '8px 0', fontSize: 15, borderBottom: '1px solid #f1f5f9' }}>
+                          <input type="checkbox" style={{ width: 22, height: 22 }} checked={!!marcados[p.id + ':' + i]} onChange={e => setMarcados({ ...marcados, [p.id + ':' + i]: e.target.checked })} /> {tx}
+                        </label>
+                      ))}
+                      <textarea value={obsCk} onChange={e => setObsCk(e.target.value)} placeholder="Observaciones (opcional)" style={{ width: '100%', boxSizing: 'border-box', marginTop: 8, padding: 10, borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 14 }} />
+                      <button onClick={() => guardarCk(p)} style={{ width: '100%', marginTop: 8, padding: 12, fontSize: 16, fontWeight: 700, color: '#fff', background: '#16a34a', border: 0, borderRadius: 12 }}>Guardar checklist</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
           {info.marcas?.length > 0 && (
             <div style={{ marginTop: 18, borderTop: '1px solid #e2e8f0', paddingTop: 12, fontSize: 13, color: '#334155' }}>
               <b>Hoy</b>

@@ -1,0 +1,365 @@
+import { useCallback, useEffect, useState } from 'react'
+import { supabase } from '../supabase.js'
+import { s, paleta } from '../estilos.js'
+import { Trash2, Copy, MessageCircle, Plus, Send, CheckCircle2, ClipboardList, AlertOctagon, ListChecks } from 'lucide-react'
+import { MARCA } from '../marca.js'
+
+const hoyISO = () => new Date().toISOString().split('T')[0]
+const CRITERIOS = ['Pisos', 'Baños y sanitarios', 'Vidrios y ventanas', 'Escritorios y superficies', 'Residuos y cestos', 'Reposición de insumos', 'Presentación del personal']
+const urlActa = token => `${window.location.origin}/acta/${token}`
+const fmtFecha = f => f ? new Date(String(f).slice(0, 10) + 'T00:00:00').toLocaleDateString('es-AR') : '—'
+const chip = (bg, color) => ({ background: bg, color, borderRadius: 8, padding: '2px 8px', fontSize: 11.5, fontWeight: 600, whiteSpace: 'nowrap' })
+const ESTADO_INSP = { borrador: ['Borrador', '#E2E8F0', '#475569'], enviada: ['Enviada', '#DBEAFE', '#1E40AF'], firmada: ['Firmada', '#DCFCE7', '#166534'], observada: ['Observada', '#FFE4E6', '#9F1239'] }
+const notaColor = n => n == null ? '#64748b' : n >= 8 ? '#15803d' : n >= 6 ? '#b45309' : '#be123c'
+const calcNota = items => items.length ? Math.round(items.filter(i => i.ok).length / items.length * 100) / 10 : null
+
+export default function Calidad() {
+  const [vista, setVista] = useState('inspecciones')
+  const [clientes, setClientes] = useState([])
+  const nomC = useCallback(id => { const c = clientes.find(x => x.id === id); return c ? (c.razon_social || c.nombre_contacto) : '—' }, [clientes])
+
+  useEffect(() => {
+    supabase.from('clientes').select('id, razon_social, nombre_contacto, email, telefono').order('razon_social').then(({ data }) => setClientes(data || []))
+  }, [])
+
+  const tabs = [['inspecciones', 'Inspecciones y actas', ClipboardList], ['quejas', 'Quejas', AlertOctagon], ['checklists', 'Checklists', ListChecks]]
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
+        {tabs.map(([id, label, Icon]) => (
+          <button key={id} onClick={() => setVista(id)} style={{ ...(vista === id ? s.btnPrimario(paleta.main || '#2563eb') : s.btnSecundario), display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Icon size={15} /> {label}
+          </button>
+        ))}
+      </div>
+      {vista === 'inspecciones' && <Inspecciones clientes={clientes} nomC={nomC} />}
+      {vista === 'quejas' && <Quejas clientes={clientes} nomC={nomC} />}
+      {vista === 'checklists' && <Checklists clientes={clientes} nomC={nomC} />}
+    </div>
+  )
+}
+
+/* ---------------------------- INSPECCIONES ---------------------------- */
+function Inspecciones({ clientes, nomC }) {
+  const [lista, setLista] = useState([])
+  const [filtro, setFiltro] = useState('')
+  const [form, setForm] = useState(null)
+  const [enlace, setEnlace] = useState(null)
+
+  const cargar = useCallback(async () => {
+    const { data } = await supabase.from('inspecciones').select('*').order('fecha', { ascending: false }).order('creado_en', { ascending: false })
+    setLista(data || [])
+  }, [])
+  useEffect(() => { cargar() }, [cargar])
+
+  const nueva = () => setForm({ cliente_id: '', fecha: hoyISO(), inspector: '', nota: '', hallazgos: '', items: CRITERIOS.map(t => ({ texto: t, ok: true, obs: '' })) })
+
+  const guardar = async (enviar) => {
+    if (!form.cliente_id) return alert('Elegí el servicio inspeccionado')
+    const nota = form.nota === '' ? calcNota(form.items) : Number(form.nota)
+    const fila = { cliente_id: form.cliente_id, fecha: form.fecha, inspector: form.inspector || null, nota, items: form.items, hallazgos: form.hallazgos || null, estado: enviar ? 'enviada' : 'borrador' }
+    const { data, error } = await supabase.from('inspecciones').insert([fila]).select().single()
+    if (error) return alert('Error: ' + error.message)
+    setForm(null); await cargar()
+    if (enviar) setEnlace(data)
+  }
+  const enviarBorrador = async i => {
+    const { data, error } = await supabase.from('inspecciones').update({ estado: 'enviada' }).eq('id', i.id).select().single()
+    if (error) return alert('Error: ' + error.message)
+    await cargar(); setEnlace(data)
+  }
+  const eliminar = async i => { if (!confirm('¿Eliminar esta inspección?')) return; await supabase.from('inspecciones').delete().eq('id', i.id); cargar() }
+
+  const visibles = lista.filter(i => !filtro || i.cliente_id === filtro)
+  const notas = visibles.filter(i => i.nota != null)
+  const promedio = notas.length ? (notas.reduce((a, i) => a + Number(i.nota), 0) / notas.length).toFixed(1) : '—'
+
+  return (
+    <div>
+      <div style={{ ...s.card, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+        <select style={{ ...s.input, maxWidth: 280 }} value={filtro} onChange={e => setFiltro(e.target.value)}>
+          <option value="">Todos los servicios</option>
+          {clientes.map(c => <option key={c.id} value={c.id}>{c.razon_social || c.nombre_contacto}</option>)}
+        </select>
+        <div style={{ color: paleta.muted, fontSize: 13 }}>{visibles.length} inspecciones · nota promedio <b style={{ color: notaColor(promedio === '—' ? null : Number(promedio)) }}>{promedio}</b></div>
+        <button style={{ ...s.btnPrimario('#2563eb'), marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={nueva}><Plus size={15} /> Nueva inspección</button>
+      </div>
+
+      {form && (
+        <div style={s.card}>
+          <h4 style={{ margin: '0 0 14px', fontWeight: 700 }}>Nueva inspección</h4>
+          <div style={s.grid2}>
+            <div><label style={s.label}>Servicio</label>
+              <select style={s.input} value={form.cliente_id} onChange={e => setForm({ ...form, cliente_id: e.target.value })}>
+                <option value="">Seleccionar</option>{clientes.map(c => <option key={c.id} value={c.id}>{c.razon_social || c.nombre_contacto}</option>)}
+              </select></div>
+            <div><label style={s.label}>Fecha</label><input type="date" style={s.input} value={form.fecha} onChange={e => setForm({ ...form, fecha: e.target.value })} /></div>
+            <div><label style={s.label}>Inspector / supervisor</label><input style={s.input} value={form.inspector} onChange={e => setForm({ ...form, inspector: e.target.value })} /></div>
+            <div><label style={s.label}>Nota (0-10, vacío = automática)</label><input type="number" min="0" max="10" step="0.1" style={s.input} value={form.nota} placeholder={calcNota(form.items) ?? ''} onChange={e => setForm({ ...form, nota: e.target.value })} /></div>
+          </div>
+          <div style={{ marginTop: 14 }}>
+            <label style={s.label}>Puntos controlados</label>
+            {form.items.map((it, i) => (
+              <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6, flexWrap: 'wrap' }}>
+                <button type="button" onClick={() => setForm({ ...form, items: form.items.map((x, j) => j === i ? { ...x, ok: !x.ok } : x) })}
+                  style={{ ...chip(it.ok ? '#DCFCE7' : '#FFE4E6', it.ok ? '#166534' : '#9F1239'), border: 0, cursor: 'pointer', minWidth: 90, padding: '6px 10px' }}>{it.ok ? '✓ Conforme' : '✗ Observado'}</button>
+                <input style={{ ...s.input, flex: '1 1 180px', maxWidth: 260 }} value={it.texto} onChange={e => setForm({ ...form, items: form.items.map((x, j) => j === i ? { ...x, texto: e.target.value } : x) })} />
+                <input style={{ ...s.input, flex: '2 1 220px' }} placeholder="Observación (opcional)" value={it.obs} onChange={e => setForm({ ...form, items: form.items.map((x, j) => j === i ? { ...x, obs: e.target.value } : x) })} />
+                <button type="button" style={s.btnPeligro} onClick={() => setForm({ ...form, items: form.items.filter((_, j) => j !== i) })}><Trash2 size={13} /></button>
+              </div>
+            ))}
+            <button type="button" style={s.btnSecundario} onClick={() => setForm({ ...form, items: [...form.items, { texto: '', ok: true, obs: '' }] })}>+ Agregar punto</button>
+          </div>
+          <div style={{ marginTop: 14 }}><label style={s.label}>Hallazgos / acciones correctivas</label>
+            <textarea style={{ ...s.input, minHeight: 70 }} value={form.hallazgos} onChange={e => setForm({ ...form, hallazgos: e.target.value })} /></div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
+            <button style={s.btnSecundario} onClick={() => setForm(null)}>Cancelar</button>
+            <button style={s.btnSecundario} onClick={() => guardar(false)}>Guardar borrador</button>
+            <button style={{ ...s.btnPrimario('#2563eb'), display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => guardar(true)}><Send size={14} /> Guardar y enviar acta</button>
+          </div>
+        </div>
+      )}
+
+      <div style={{ ...s.card, padding: 0, overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>{['Fecha', 'Servicio', 'Inspector', 'Nota', 'Observados', 'Estado del acta', ''].map(h => <th key={h} style={s.tablaCabecera('#2563eb')}>{h}</th>)}</tr></thead>
+          <tbody>
+            {visibles.map((i, k) => {
+              const [lbl, bg, col] = ESTADO_INSP[i.estado]
+              const obs = (i.items || []).filter(x => !x.ok).length
+              return (
+                <tr key={i.id} style={s.tablaFila(k)}>
+                  <td style={s.tablaCell}>{fmtFecha(i.fecha)}</td>
+                  <td style={s.tablaCell}>{nomC(i.cliente_id)}</td>
+                  <td style={s.tablaCell}>{i.inspector || '—'}</td>
+                  <td style={{ ...s.tablaCellBold, color: notaColor(i.nota != null ? Number(i.nota) : null) }}>{i.nota ?? '—'}</td>
+                  <td style={s.tablaCell}>{obs || '—'}</td>
+                  <td style={s.tablaCell}>
+                    <span style={chip(bg, col)}>{lbl}</span>
+                    {i.firmado_por && <div style={{ fontSize: 11, color: paleta.muted }}>{i.firmado_por} · {fmtFecha(i.firmado_en)}</div>}
+                    {i.comentario_cliente && <div style={{ fontSize: 11, color: '#475569', maxWidth: 260 }}>«{i.comentario_cliente}»</div>}
+                  </td>
+                  <td style={{ ...s.tablaCell, whiteSpace: 'nowrap' }}>
+                    {i.estado === 'borrador'
+                      ? <button style={{ ...s.btnPrimario('#2563eb'), padding: '5px 10px', fontSize: 12 }} onClick={() => enviarBorrador(i)}>Enviar acta</button>
+                      : <button style={{ ...s.btnSecundario, padding: '5px 10px', fontSize: 12 }} onClick={() => setEnlace(i)}>Ver enlace</button>}{' '}
+                    <button style={s.btnPeligro} onClick={() => eliminar(i)}><Trash2 size={13} /></button>
+                  </td>
+                </tr>
+              )
+            })}
+            {visibles.length === 0 && <tr><td colSpan={7} style={{ ...s.tablaCell, textAlign: 'center', color: paleta.muted }}>Todavía no hay inspecciones.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      {enlace && <ModalEnlace insp={enlace} nombre={nomC(enlace.cliente_id)} cliente={clientes.find(c => c.id === enlace.cliente_id)} onCerrar={() => setEnlace(null)} />}
+    </div>
+  )
+}
+
+function ModalEnlace({ insp, nombre, cliente, onCerrar }) {
+  const url = urlActa(insp.token)
+  const msg = `Hola, te enviamos el acta de inspección de calidad del servicio ${nombre} (${fmtFecha(insp.fecha)}). Podés revisarla y firmarla acá: ${url}`
+  const [copiado, setCopiado] = useState(false)
+  const copiar = async () => { try { await navigator.clipboard.writeText(url); setCopiado(true); setTimeout(() => setCopiado(false), 1800) } catch { prompt('Copiá el enlace:', url) } }
+  const tel = String(cliente?.telefono || '').replace(/\D/g, '')
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 80, padding: 16 }} onClick={onCerrar}>
+      <div style={{ ...s.card, maxWidth: 520, width: '100%', margin: 0 }} onClick={e => e.stopPropagation()}>
+        <h4 style={{ margin: '0 0 6px', fontWeight: 700 }}>Acta de inspección lista para enviar</h4>
+        <p style={{ color: paleta.muted, fontSize: 13, margin: '0 0 12px' }}>{nombre} · {fmtFecha(insp.fecha)}. El cliente la abre con este enlace y la firma u observa.</p>
+        <input readOnly style={s.input} value={url} onFocus={e => e.target.select()} />
+        <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+          <button style={{ ...s.btnPrimario('#2563eb'), display: 'inline-flex', gap: 6, alignItems: 'center' }} onClick={copiar}><Copy size={14} /> {copiado ? '¡Copiado!' : 'Copiar enlace'}</button>
+          <a style={{ ...s.btnSecundario, textDecoration: 'none', display: 'inline-flex', gap: 6, alignItems: 'center' }} target="_blank" rel="noreferrer" href={`https://wa.me/${tel}?text=${encodeURIComponent(msg)}`}><MessageCircle size={14} /> WhatsApp</a>
+          <a style={{ ...s.btnSecundario, textDecoration: 'none' }} href={`mailto:${cliente?.email || ''}?subject=${encodeURIComponent('Acta de inspección - ' + MARCA.fantasia)}&body=${encodeURIComponent(msg)}`}>Email</a>
+          <button style={{ ...s.btnSecundario, marginLeft: 'auto' }} onClick={onCerrar}>Cerrar</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------------- QUEJAS ------------------------------- */
+function Quejas({ clientes, nomC }) {
+  const [lista, setLista] = useState([])
+  const [form, setForm] = useState(null)
+  const [resolviendo, setResolviendo] = useState(null)
+  const cargar = useCallback(async () => {
+    const { data } = await supabase.from('quejas').select('*').order('creado_en', { ascending: false })
+    setLista(data || [])
+  }, [])
+  useEffect(() => { cargar() }, [cargar])
+
+  const guardar = async e => {
+    e.preventDefault()
+    const { error } = await supabase.from('quejas').insert([{ cliente_id: form.cliente_id, fecha: form.fecha, canal: form.canal || null, descripcion: form.descripcion }])
+    if (error) return alert('Error: ' + error.message)
+    setForm(null); cargar()
+  }
+  const resolver = async () => {
+    const { error } = await supabase.from('quejas').update({ estado: 'resuelta', respuesta: resolviendo.respuesta || null, resuelta_en: new Date().toISOString() }).eq('id', resolviendo.id)
+    if (error) return alert('Error: ' + error.message)
+    setResolviendo(null); cargar()
+  }
+  const horas = q => q.resuelta_en ? Math.max(0, (new Date(q.resuelta_en) - new Date(q.creado_en)) / 36e5) : null
+  const fmtT = h => h == null ? '—' : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} días`
+  const abiertas = lista.filter(q => q.estado === 'abierta').length
+  const res = lista.map(horas).filter(h => h != null)
+  const prom = res.length ? res.reduce((a, b) => a + b, 0) / res.length : null
+
+  return (
+    <div>
+      <div style={{ ...s.card, display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div><div style={{ fontSize: 12, color: paleta.muted }}>Abiertas</div><div style={{ fontSize: 22, fontWeight: 800, color: abiertas ? '#be123c' : '#15803d' }}>{abiertas}</div></div>
+        <div><div style={{ fontSize: 12, color: paleta.muted }}>Tiempo medio de respuesta</div><div style={{ fontSize: 22, fontWeight: 800 }}>{fmtT(prom)}</div></div>
+        <button style={{ ...s.btnPrimario('#2563eb'), marginLeft: 'auto', display: 'inline-flex', gap: 6, alignItems: 'center' }} onClick={() => setForm({ cliente_id: '', fecha: hoyISO(), canal: 'WhatsApp', descripcion: '' })}><Plus size={15} /> Registrar queja</button>
+      </div>
+      {form && (
+        <form style={s.card} onSubmit={guardar}>
+          <div style={s.grid2}>
+            <div><label style={s.label}>Servicio</label>
+              <select style={s.input} required value={form.cliente_id} onChange={e => setForm({ ...form, cliente_id: e.target.value })}>
+                <option value="">Seleccionar</option>{clientes.map(c => <option key={c.id} value={c.id}>{c.razon_social || c.nombre_contacto}</option>)}
+              </select></div>
+            <div><label style={s.label}>Fecha</label><input type="date" style={s.input} value={form.fecha} onChange={e => setForm({ ...form, fecha: e.target.value })} /></div>
+            <div><label style={s.label}>Canal</label>
+              <select style={s.input} value={form.canal} onChange={e => setForm({ ...form, canal: e.target.value })}>{['WhatsApp', 'Teléfono', 'Email', 'En persona', 'Otro'].map(c => <option key={c}>{c}</option>)}</select></div>
+            <div style={{ gridColumn: '1 / -1' }}><label style={s.label}>Qué reclamó</label><textarea required style={{ ...s.input, minHeight: 70 }} value={form.descripcion} onChange={e => setForm({ ...form, descripcion: e.target.value })} /></div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 14 }}>
+            <button type="button" style={s.btnSecundario} onClick={() => setForm(null)}>Cancelar</button>
+            <button type="submit" style={s.btnPrimario('#2563eb')}>Guardar</button>
+          </div>
+        </form>
+      )}
+      {resolviendo && (
+        <div style={s.card}>
+          <label style={s.label}>Cómo se resolvió (opcional)</label>
+          <textarea style={{ ...s.input, minHeight: 60 }} value={resolviendo.respuesta} onChange={e => setResolviendo({ ...resolviendo, respuesta: e.target.value })} />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 12 }}>
+            <button style={s.btnSecundario} onClick={() => setResolviendo(null)}>Cancelar</button>
+            <button style={s.btnPrimario('#15803d')} onClick={resolver}>Marcar resuelta</button>
+          </div>
+        </div>
+      )}
+      <div style={{ ...s.card, padding: 0, overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>{['Fecha', 'Servicio', 'Reclamo', 'Canal', 'Estado', 'Respuesta en', ''].map(h => <th key={h} style={s.tablaCabecera('#2563eb')}>{h}</th>)}</tr></thead>
+          <tbody>
+            {lista.map((q, k) => (
+              <tr key={q.id} style={s.tablaFila(k)}>
+                <td style={s.tablaCell}>{fmtFecha(q.fecha)}</td>
+                <td style={s.tablaCell}>{nomC(q.cliente_id)}</td>
+                <td style={{ ...s.tablaCell, maxWidth: 360 }}>{q.descripcion}{q.respuesta && <div style={{ fontSize: 11.5, color: '#166534' }}>↳ {q.respuesta}</div>}</td>
+                <td style={s.tablaCell}>{q.canal || '—'}</td>
+                <td style={s.tablaCell}><span style={q.estado === 'abierta' ? chip('#FFE4E6', '#9F1239') : chip('#DCFCE7', '#166534')}>{q.estado === 'abierta' ? 'Abierta' : 'Resuelta'}</span></td>
+                <td style={s.tablaCell}>{fmtT(horas(q))}</td>
+                <td style={{ ...s.tablaCell, whiteSpace: 'nowrap' }}>
+                  {q.estado === 'abierta' && <button style={{ ...s.btnPrimario('#15803d'), padding: '5px 10px', fontSize: 12, display: 'inline-flex', gap: 4, alignItems: 'center' }} onClick={() => setResolviendo({ id: q.id, respuesta: '' })}><CheckCircle2 size={13} /> Resolver</button>}{' '}
+                  <button style={s.btnPeligro} onClick={async () => { if (confirm('¿Eliminar esta queja?')) { await supabase.from('quejas').delete().eq('id', q.id); cargar() } }}><Trash2 size={13} /></button>
+                </td>
+              </tr>
+            ))}
+            {lista.length === 0 && <tr><td colSpan={7} style={{ ...s.tablaCell, textAlign: 'center', color: paleta.muted }}>Sin quejas registradas.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+/* ----------------------------- CHECKLISTS ----------------------------- */
+function Checklists({ clientes, nomC }) {
+  const [plantillas, setPlantillas] = useState([])
+  const [registros, setRegistros] = useState([])
+  const [empleados, setEmpleados] = useState([])
+  const [form, setForm] = useState(null)
+
+  const cargar = useCallback(async () => {
+    const desde = new Date(Date.now() - 30 * 864e5).toISOString().split('T')[0]
+    const [p, r, e] = await Promise.all([
+      supabase.from('checklist_plantillas').select('*').order('creado_en'),
+      supabase.from('checklist_registros').select('*').gte('fecha', desde).order('creado_en', { ascending: false }),
+      supabase.from('empleados').select('id, nombre, apellido')
+    ])
+    setPlantillas(p.data || []); setRegistros(r.data || []); setEmpleados(e.data || [])
+  }, [])
+  useEffect(() => { cargar() }, [cargar])
+
+  const guardar = async e => {
+    e.preventDefault()
+    const items = form.texto.split('\n').map(t => t.trim()).filter(Boolean)
+    if (!items.length) return alert('Cargá al menos una tarea')
+    const fila = { cliente_id: form.cliente_id, nombre: form.nombre, items }
+    const { error } = form.id ? await supabase.from('checklist_plantillas').update(fila).eq('id', form.id) : await supabase.from('checklist_plantillas').insert([fila])
+    if (error) return alert('Error: ' + error.message)
+    setForm(null); cargar()
+  }
+  const nomE = id => { const e = empleados.find(x => x.id === id); return e ? `${e.nombre} ${e.apellido || ''}`.trim() : '—' }
+  const nomP = id => plantillas.find(p => p.id === id)?.nombre || 'Checklist'
+
+  return (
+    <div>
+      <div style={{ ...s.card, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ color: paleta.muted, fontSize: 13, flex: '1 1 260px' }}>Las tareas se tildan desde el enlace personal de cada empleado (el mismo del fichaje), solo para los servicios donde tiene horario asignado.</div>
+        <button style={{ ...s.btnPrimario('#2563eb'), display: 'inline-flex', gap: 6, alignItems: 'center' }} onClick={() => setForm({ cliente_id: '', nombre: '', texto: 'Barrer y trapear pisos\nLimpiar baños\nVaciar cestos de residuos\nLimpiar vidrios y superficies\nReponer papel y jabón' })}><Plus size={15} /> Nueva plantilla</button>
+      </div>
+      {form && (
+        <form style={s.card} onSubmit={guardar}>
+          <div style={s.grid2}>
+            <div><label style={s.label}>Servicio</label>
+              <select style={s.input} required value={form.cliente_id} onChange={e => setForm({ ...form, cliente_id: e.target.value })}>
+                <option value="">Seleccionar</option>{clientes.map(c => <option key={c.id} value={c.id}>{c.razon_social || c.nombre_contacto}</option>)}
+              </select></div>
+            <div><label style={s.label}>Nombre (ej. Limpieza diaria, Turno noche)</label><input required style={s.input} value={form.nombre} onChange={e => setForm({ ...form, nombre: e.target.value })} /></div>
+            <div style={{ gridColumn: '1 / -1' }}><label style={s.label}>Tareas (una por línea)</label><textarea required style={{ ...s.input, minHeight: 130 }} value={form.texto} onChange={e => setForm({ ...form, texto: e.target.value })} /></div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 14 }}>
+            <button type="button" style={s.btnSecundario} onClick={() => setForm(null)}>Cancelar</button>
+            <button type="submit" style={s.btnPrimario('#2563eb')}>Guardar plantilla</button>
+          </div>
+        </form>
+      )}
+      <div style={{ ...s.card, padding: 0, overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>{['Servicio', 'Plantilla', 'Tareas', 'Activa', ''].map(h => <th key={h} style={s.tablaCabecera('#2563eb')}>{h}</th>)}</tr></thead>
+          <tbody>
+            {plantillas.map((p, k) => (
+              <tr key={p.id} style={s.tablaFila(k)}>
+                <td style={s.tablaCell}>{nomC(p.cliente_id)}</td><td style={s.tablaCellBold}>{p.nombre}</td><td style={s.tablaCell}>{(p.items || []).length}</td>
+                <td style={s.tablaCell}><input type="checkbox" checked={p.activo} onChange={async e => { await supabase.from('checklist_plantillas').update({ activo: e.target.checked }).eq('id', p.id); cargar() }} /></td>
+                <td style={{ ...s.tablaCell, whiteSpace: 'nowrap' }}>
+                  <button style={{ ...s.btnSecundario, padding: '5px 10px', fontSize: 12 }} onClick={() => setForm({ id: p.id, cliente_id: p.cliente_id, nombre: p.nombre, texto: (p.items || []).join('\n') })}>Editar</button>{' '}
+                  <button style={s.btnPeligro} onClick={async () => { if (confirm('¿Eliminar la plantilla? Se conservan los registros ya hechos.')) { await supabase.from('checklist_plantillas').delete().eq('id', p.id); cargar() } }}><Trash2 size={13} /></button>
+                </td>
+              </tr>
+            ))}
+            {plantillas.length === 0 && <tr><td colSpan={5} style={{ ...s.tablaCell, textAlign: 'center', color: paleta.muted }}>Creá una plantilla por servicio para que el personal la complete desde el celular.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <h4 style={{ margin: '18px 0 8px', fontWeight: 700 }}>Registros de los últimos 30 días</h4>
+      <div style={{ ...s.card, padding: 0, overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>{['Fecha', 'Servicio', 'Checklist', 'Personal', 'Cumplimiento', 'Observaciones'].map(h => <th key={h} style={s.tablaCabecera('#2563eb')}>{h}</th>)}</tr></thead>
+          <tbody>
+            {registros.map((r, k) => {
+              const its = r.items || [], ok = its.filter(i => i.ok).length, pct = its.length ? Math.round(ok / its.length * 100) : 0
+              return (
+                <tr key={r.id} style={s.tablaFila(k)}>
+                  <td style={s.tablaCell}>{fmtFecha(r.fecha)}</td><td style={s.tablaCell}>{nomC(r.cliente_id)}</td><td style={s.tablaCell}>{nomP(r.plantilla_id)}</td><td style={s.tablaCell}>{nomE(r.empleado_id)}</td>
+                  <td style={s.tablaCell}><span style={chip(pct === 100 ? '#DCFCE7' : pct >= 70 ? '#FEF3C7' : '#FFE4E6', pct === 100 ? '#166534' : pct >= 70 ? '#92400E' : '#9F1239')}>{ok}/{its.length} · {pct}%</span>
+                    {its.filter(i => !i.ok).length > 0 && <div style={{ fontSize: 11, color: '#9f1239' }}>Sin hacer: {its.filter(i => !i.ok).map(i => i.texto).join(', ')}</div>}</td>
+                  <td style={s.tablaCell}>{r.observaciones || '—'}</td>
+                </tr>
+              )
+            })}
+            {registros.length === 0 && <tr><td colSpan={6} style={{ ...s.tablaCell, textAlign: 'center', color: paleta.muted }}>Todavía no hay checklists completados.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
