@@ -19,13 +19,14 @@ export default function RentabilidadClientes() {
   const [clientes, setClientes] = useState([])
   const [detalle, setDetalle] = useState(null)
   const [objetivo, setObjetivo] = useState(20)
+  const [m2Edit, setM2Edit] = useState({})
   const [ajustes, setAjustes] = useState([])
 
   async function cargar() {
     setCargando(true)
     const desde = desdeMes(meses), desdePer = desde.slice(0, 7)
     const res = await Promise.all([
-      supabase.from('clientes').select('id, razon_social, nombre_contacto').eq('activo', true),
+      supabase.from('clientes').select('id, razon_social, nombre_contacto, metros_cuadrados').eq('activo', true),
       supabase.from('facturas').select('cliente_id, subtotal, total, fecha_emision').neq('estado', 'anulada').gte('fecha_emision', desde),
       supabase.from('facturas_compra').select('id, cliente_id, numero_factura, concepto, subtotal, total, fecha_emision, proveedores(razon_social)').neq('estado', 'anulada').gte('fecha_emision', desde),
       supabase.from('costos_variables').select('cliente_id, monto, nombre, fecha').gte('fecha', desde),
@@ -156,6 +157,27 @@ export default function RentabilidadClientes() {
     return { ...f, subir, ult, mesesSin, bajoMargen: Number.isFinite(f.margen) && f.margen < objetivo }
   }).filter(f => f.bajoMargen || (f.mesesSin != null && f.mesesSin >= 6)).sort((a, b) => b.subir - a.subir)
 
+  const guardarM2 = async (id, valor) => {
+    const v = valor === '' ? null : Number(valor)
+    if (v != null && !(v > 0)) return
+    const { error: e } = await supabase.from('clientes').update({ metros_cuadrados: v }).eq('id', id)
+    if (e) return alert('No se pudo guardar: ' + e.message)
+    setClientes(cs => cs.map(c => c.id === id ? { ...c, metros_cuadrados: v } : c))
+    setM2Edit(m => { const n = { ...m }; delete n[id]; return n })
+  }
+  // Control por sede: eficiencia por metro cuadrado (valores mensuales promedio del período elegido)
+  const sedes = calc.filas.filter(f => f.id).map(f => {
+    const cli = clientes.find(c => c.id === f.id)
+    const m2 = Number(cli?.metros_cuadrados) || 0
+    const costo = (f.directos + f.indir) / meses
+    return { id: f.id, nombre: f.nombre, m2, horas: f.horas / meses, costo, fact: f.ing / meses,
+      hm2: m2 ? (f.horas / meses) / m2 * 100 : null, cm2: m2 ? costo / m2 : null, fm2: m2 ? (f.ing / meses) / m2 : null, margen: f.margen }
+  })
+  const conM2 = sedes.filter(x => x.m2)
+  const mediana = arr => { const a = arr.filter(Number.isFinite).sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : null }
+  const medCosto = mediana(conM2.map(x => x.cm2)), medHoras = mediana(conM2.map(x => x.hm2))
+  const alto = (v, med) => med && v != null && conM2.length >= 3 && v > med * 1.3
+
   return (
     <div>
       {error && <div style={{ background: '#fee2e2', color: '#b91c1c', padding: 10, borderRadius: 8, marginBottom: 10 }}>No se pudo cargar parte de los datos: {error}</div>}
@@ -210,6 +232,34 @@ export default function RentabilidadClientes() {
             ))}
           </tbody>
         </table>
+      </div>
+      <div style={{ ...s.card, padding: 14, marginTop: 14 }}>
+        <strong>Control por sede (m²)</strong>
+        <div style={{ fontSize: 12, color: '#64748b', margin: '2px 0 8px' }}>Valores promedio por mes del período elegido. Cargá los m² de cada sede para comparar horas y costo por metro cuadrado; se marca en naranja lo que supera 30% a la mediana de tus sedes.</div>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={s.tabla}>
+            <thead><tr>{th('Sede')}{th('m²', 1)}{th('Horas/mes', 1)}{th('Horas por 100 m²', 1)}{th('Costo/mes', 1)}{th('Costo por m²', 1)}{th('Factura por m²', 1)}{th('Margen', 1)}</tr></thead>
+            <tbody>
+              {sedes.map((x, i) => (
+                <tr key={x.id} style={s.tablaFila(i)}>
+                  <td style={s.tablaCellBold}>{x.nombre}</td>
+                  <td style={{ ...s.tablaCell, textAlign: 'right' }}>
+                    <input type="number" min="0" style={{ ...s.input, width: 90, textAlign: 'right', padding: '4px 6px' }} placeholder="—"
+                      value={m2Edit[x.id] ?? (x.m2 || '')} onChange={e => setM2Edit({ ...m2Edit, [x.id]: e.target.value })}
+                      onBlur={e => { if (m2Edit[x.id] !== undefined && Number(e.target.value) !== x.m2) guardarM2(x.id, e.target.value); else setM2Edit(m => { const n = { ...m }; delete n[x.id]; return n }) }} />
+                  </td>
+                  <td style={{ ...s.tablaCell, textAlign: 'right' }}>{x.horas ? Math.round(x.horas) + ' h' : '—'}</td>
+                  <td style={{ ...s.tablaCell, textAlign: 'right', color: alto(x.hm2, medHoras) ? '#c2410c' : undefined, fontWeight: alto(x.hm2, medHoras) ? 700 : 400 }}>{x.hm2 != null ? x.hm2.toFixed(1).replace('.', ',') + ' h' : '—'}</td>
+                  <td style={{ ...s.tablaCell, textAlign: 'right' }}>{ars(x.costo)}</td>
+                  <td style={{ ...s.tablaCell, textAlign: 'right', color: alto(x.cm2, medCosto) ? '#c2410c' : undefined, fontWeight: alto(x.cm2, medCosto) ? 700 : 400 }}>{x.cm2 != null ? ars(x.cm2) : '—'}</td>
+                  <td style={{ ...s.tablaCell, textAlign: 'right' }}>{x.fm2 != null ? ars(x.fm2) : '—'}</td>
+                  <td style={{ ...s.tablaCell, textAlign: 'right' }}>{pct(x.margen)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {conM2.length === 0 && <div style={{ fontSize: 13, color: '#64748b', marginTop: 8 }}>Todavía no cargaste metros cuadrados en ninguna sede.</div>}
       </div>
       {sel && (
         <div style={{ ...s.card, padding: 14, marginTop: 12 }}>
