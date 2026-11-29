@@ -60,7 +60,25 @@ export function resumenCliente({ clienteId, periodo, asistencias, horarios }) {
 const ETIQ_TIPO = { trabajado: 'Trabajó', falta: 'Falta', licencia: 'Licencia', vacaciones: 'Vacaciones', enfermedad: 'Enfermedad' }
 
 // Congela el informe para enviarlo: lo que el servicio valida no cambia aunque después se edite la asistencia
-export function armarDatosInforme({ cliente, periodo, resumen, nombreEmpleado }) {
+// Calidad del período para un servicio: inspecciones (no borrador), quejas y cumplimiento de checklists
+export function resumenCalidad({ clienteId, periodo, inspecciones = [], quejas = [], registros = [] }) {
+  const enMes = f => String(f || '').slice(0, 7) === periodo
+  const insp = inspecciones.filter(i => i.cliente_id === clienteId && enMes(i.fecha) && i.estado !== 'borrador')
+  const q = quejas.filter(x => x.cliente_id === clienteId && enMes(x.fecha))
+  const reg = registros.filter(x => x.cliente_id === clienteId && enMes(x.fecha))
+  const conNota = insp.filter(i => i.nota != null)
+  const tareas = reg.reduce((a, x) => a + (x.items || []).length, 0)
+  const hechas = reg.reduce((a, x) => a + (x.items || []).filter(i => i.ok).length, 0)
+  if (!insp.length && !q.length && !reg.length) return null
+  return {
+    inspecciones: insp.map(i => ({ fecha: i.fecha, inspector: i.inspector || '', nota: i.nota == null ? null : Number(i.nota), observados: (i.items || []).filter(x => !x.ok).map(x => x.texto), hallazgos: i.hallazgos || '' })),
+    notaPromedio: conNota.length ? r2(conNota.reduce((a, i) => a + Number(i.nota), 0) / conNota.length) : null,
+    quejas: { total: q.length, resueltas: q.filter(x => x.estado === 'resuelta').length },
+    checklists: { registros: reg.length, cumplimiento: tareas ? Math.round(hechas / tareas * 100) : null },
+  }
+}
+
+export function armarDatosInforme({ cliente, periodo, resumen, nombreEmpleado, calidad = null }) {
   const porEmp = {}
   resumen.filas.forEach(x => {
     const r = (porEmp[x.empleado_id] ||= { nombre: nombreEmpleado(x.empleado_id), horas: 0, dias: new Set(), faltas: 0, otras: 0 })
@@ -71,6 +89,7 @@ export function armarDatosInforme({ cliente, periodo, resumen, nombreEmpleado })
   return {
     cliente: { nombre: cliente.razon_social || cliente.nombre_contacto, cuit: cliente.cuit || null },
     periodo,
+    calidad,
     resumen: { horas: resumen.horas, programadas: resumen.programadas, dias: resumen.dias, empleados: resumen.empleados },
     empleados: Object.values(porEmp).map(r => ({ nombre: r.nombre, horas: r2(r.horas), dias: r.dias.size, faltas: r.faltas, otras: r.otras }))
       .sort((p, q) => p.nombre.localeCompare(q.nombre)),
@@ -98,7 +117,14 @@ table{width:100%;border-collapse:collapse}th{background:#eff6ff;text-align:left;
 <div class="k"><div>Horas registradas<b>${h(datos.resumen.horas)} h</b></div><div>Horas programadas<b>${h(datos.resumen.programadas)} h</b></div><div>Días con servicio<b>${datos.resumen.dias}</b></div><div>Personal<b>${datos.resumen.empleados}</b></div></div>
 <h2>Resumen por persona</h2><table><thead><tr><th>Persona</th><th class="num">Horas</th><th class="num">Días</th><th class="num">Faltas</th><th class="num">Licencias</th></tr></thead><tbody>
 ${datos.empleados.map(e => `<tr><td>${esc(e.nombre)}</td><td class="num">${h(e.horas)}</td><td class="num">${e.dias}</td><td class="num">${e.faltas}</td><td class="num">${e.otras}</td></tr>`).join('')}</tbody></table>
-<h2>Detalle de marcaciones</h2><table><thead><tr><th>Fecha</th><th>Persona</th><th>Situación</th><th>Entrada</th><th>Salida</th><th class="num">Horas</th><th>Observaciones</th></tr></thead><tbody>
+${htmlCalidad(datos.calidad, esc)}<h2>Detalle de marcaciones</h2><table><thead><tr><th>Fecha</th><th>Persona</th><th>Situación</th><th>Entrada</th><th>Salida</th><th class="num">Horas</th><th>Observaciones</th></tr></thead><tbody>
 ${datos.filas.map(f => `<tr><td>${esc(fechaCorta(f.fecha))}</td><td>${esc(f.empleado)}</td><td>${esc(f.tipo)}</td><td>${esc(f.entrada)}</td><td>${esc(f.salida)}</td><td class="num">${h(f.horas)}</td><td>${esc(f.obs)}</td></tr>`).join('')}</tbody></table>
 ${extra}<div class="pie">${esc(marca.pie)} · Registro de entrada y salida mediante marcación personal desde celular con verificación de ubicación.</div></body></html>`
+}
+
+function htmlCalidad(c, esc) {
+  if (!c) return ''
+  const filas = c.inspecciones.map(i => `<tr><td>${esc(fechaCorta(i.fecha))}</td><td>${esc(i.inspector)}</td><td class="num">${i.nota ?? ''}</td><td>${esc(i.observados.join(', '))}</td></tr>`).join('')
+  return `<h2>Calidad del servicio</h2><div class="k"><div>Nota promedio<b>${c.notaPromedio ?? '—'}</b></div><div>Quejas del mes<b>${c.quejas.total} (${c.quejas.resueltas} resueltas)</b></div><div>Cumplimiento de checklists<b>${c.checklists.cumplimiento == null ? '—' : c.checklists.cumplimiento + '%'}</b></div></div>`
+    + (filas ? `<table><thead><tr><th>Fecha</th><th>Inspector</th><th class="num">Nota</th><th>Puntos observados</th></tr></thead><tbody>${filas}</tbody></table>` : '')
 }

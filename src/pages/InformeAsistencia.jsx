@@ -3,7 +3,7 @@ import { supabase } from '../supabase.js'
 import { s, paleta } from '../estilos.js'
 import { MARCA } from '../marca.js'
 import { Send, Printer, Copy, Mail, MessageCircle, CheckCircle2, AlertTriangle, X, ChevronRight } from 'lucide-react'
-import { armarDatosInforme, calcHoras, fechaCorta, fmtHoras, htmlInforme, nombrePeriodo, resumenCliente, urlValidar } from '../informeAsistenciaUtils.js'
+import { armarDatosInforme, resumenCalidad, calcHoras, fechaCorta, fmtHoras, htmlInforme, nombrePeriodo, resumenCliente, urlValidar } from '../informeAsistenciaUtils.js'
 
 const hoy = new Date().toISOString().split('T')[0]
 const chip = (bg, color) => ({ background: bg, color, borderRadius: 8, padding: '2px 8px', fontSize: 11.5, fontWeight: 600, whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 4 })
@@ -18,19 +18,24 @@ export default function InformeAsistencia() {
   const [asistencias, setAsistencias] = useState([])
   const [horarios, setHorarios] = useState([])
   const [informes, setInformes] = useState([])
+  const [calidadDatos, setCalidadDatos] = useState({ inspecciones: [], quejas: [], registros: [] })
   const [sel, setSel] = useState(null)
   const [enviado, setEnviado] = useState(null)
   const [error, setError] = useState('')
   const [trabajando, setTrabajando] = useState(false)
 
   const cargar = useCallback(async () => {
-    const [c, e, a, h, i] = await Promise.all([
+    const [c, e, a, h, i, qi, qq, qr] = await Promise.all([
       supabase.from('clientes').select('id, razon_social, nombre_contacto, cuit, email, telefono').eq('activo', true).order('razon_social'),
       supabase.from('empleados').select('id, nombre, apellido'),
       supabase.from('asistencias').select('*').gte('fecha', `${periodo}-01`).lte('fecha', `${periodo}-31`),
       supabase.from('horarios_servicio').select('*').eq('activo', true),
       supabase.from('informes_asistencia').select('*').eq('periodo', periodo),
+      supabase.from('inspecciones').select('cliente_id, fecha, inspector, nota, items, hallazgos, estado').gte('fecha', `${periodo}-01`).lte('fecha', `${periodo}-31`),
+      supabase.from('quejas').select('cliente_id, fecha, estado').gte('fecha', `${periodo}-01`).lte('fecha', `${periodo}-31`),
+      supabase.from('checklist_registros').select('cliente_id, fecha, items').gte('fecha', `${periodo}-01`).lte('fecha', `${periodo}-31`),
     ])
+    setCalidadDatos({ inspecciones: qi.data || [], quejas: qq.data || [], registros: qr.data || [] })
     if (i.error) setError('Falta crear la tabla del informe: ejecutá fichaje_informe_softgestion.sql en Supabase (SQL Editor).'); else setError('')
     setClientes(c.data || []); setEmpleados(e.data || []); setAsistencias(a.data || []); setHorarios(h.data || []); setInformes(i.data || [])
   }, [periodo])
@@ -67,7 +72,7 @@ export default function InformeAsistencia() {
     if (r.sinSalida.length > 0 && !confirm(`Hay ${r.sinSalida.length} jornada(s) sin salida marcada: se informarán sin horas. ¿Enviar igual? (Podés cargar la salida en el detalle antes de enviar.)`)) return
     if (inf?.estado === 'validado' && !confirm('Este informe ya fue validado por el servicio. Si lo enviás de nuevo vuelve a quedar pendiente de validación. ¿Continuar?')) return
     setTrabajando(true); setError('')
-    const datos = armarDatosInforme({ cliente: c, periodo, resumen: r, nombreEmpleado: nomE })
+    const datos = armarDatosInforme({ cliente: c, periodo, resumen: r, nombreEmpleado: nomE, calidad: resumenCalidad({ clienteId: c.id, periodo, ...calidadDatos }) })
     const { data, error: e } = await supabase.from('informes_asistencia').upsert({
       cliente_id: c.id, periodo, datos, estado: 'enviado', enviado_en: new Date().toISOString(), enviado_a: c.email || null,
       respondido_en: null, respondido_por: null, comentario: null,
@@ -131,7 +136,7 @@ export default function InformeAsistencia() {
           <div style={{ padding: 12, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <b>{nomC(actual.c)}</b><span style={{ color: paleta.muted }}>· {nombrePeriodo(periodo)}</span>
             <span style={{ marginLeft: 'auto' }} />
-            <button style={s.btnSecundario} onClick={() => imprimir(armarDatosInforme({ cliente: actual.c, periodo, resumen: actual.r, nombreEmpleado: nomE }))}><Printer size={13} /> Vista previa / PDF</button>
+            <button style={s.btnSecundario} onClick={() => imprimir(armarDatosInforme({ cliente: actual.c, periodo, resumen: actual.r, nombreEmpleado: nomE, calidad: resumenCalidad({ clienteId: actual.c.id, periodo, ...calidadDatos }) }))}><Printer size={13} /> Vista previa / PDF</button>
           </div>
           {actual.inf?.estado === 'observado' && (
             <div style={{ margin: '0 12px 12px', padding: 12, borderRadius: 10, background: '#FFF1F2', color: '#9F1239', fontSize: 13 }}>

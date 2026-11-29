@@ -71,6 +71,17 @@ export default function Validar() {
           </table>
         </div>
 
+        {d.calidad && (
+          <div style={caja}>
+            <div style={{ fontWeight: 700, marginBottom: 8 }}>Calidad del servicio</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+              {[['Nota promedio de inspecciones', d.calidad.notaPromedio ?? '—'], ['Quejas del mes', `${d.calidad.quejas.total} (${d.calidad.quejas.resueltas} resueltas)`], ['Cumplimiento de checklists', d.calidad.checklists.cumplimiento == null ? '—' : d.calidad.checklists.cumplimiento + '%']].map(([k, v]) => (
+                <div key={k} style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 10 }}><div style={{ fontSize: 11.5, color: '#64748b' }}>{k}</div><div style={{ fontSize: 19, fontWeight: 700 }}>{v}</div></div>))}
+            </div>
+            {d.calidad.inspecciones.map((i, k) => (
+              <div key={k} style={{ marginTop: 10, fontSize: 13.5, color: '#334155' }}>Inspección del {fechaCorta(i.fecha)}{i.inspector ? ` (${i.inspector})` : ''}: nota <b>{i.nota ?? '—'}</b>{i.observados.length ? ` · puntos observados: ${i.observados.join(', ')}` : ' · todos los puntos conformes'}</div>))}
+          </div>)}
+
         <div style={{ ...caja, overflowX: 'auto' }}>
           <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
             <div style={{ fontWeight: 700 }}>Detalle de marcaciones</div>
