@@ -18,6 +18,8 @@ export default function RentabilidadClientes() {
   const [d, setD] = useState({})
   const [clientes, setClientes] = useState([])
   const [detalle, setDetalle] = useState(null)
+  const [objetivo, setObjetivo] = useState(20)
+  const [ajustes, setAjustes] = useState([])
 
   async function cargar() {
     setCargando(true)
@@ -34,11 +36,15 @@ export default function RentabilidadClientes() {
       supabase.from('asignaciones_empleado').select('*'),
       supabase.from('parametros').select('valor').eq('clave', 'cargas_sociales_pct').maybeSingle(),
       supabase.from('horarios_servicio').select('empleado_id, cliente_id, dias, hora_desde, hora_hasta').eq('activo', true),
-      supabase.from('asistencias').select('empleado_id, cliente_id, fecha, horas').eq('tipo', 'trabajado').not('cliente_id', 'is', null).gte('fecha', desde)
+      supabase.from('asistencias').select('empleado_id, cliente_id, fecha, horas').eq('tipo', 'trabajado').not('cliente_id', 'is', null).gte('fecha', desde),
+      supabase.from('contratos').select('id, cliente_id').eq('estado', 'activo'),
+      supabase.from('contrato_ajustes').select('contrato_id, fecha_vigencia, porcentaje')
     ])
-    const err = res.find((r, i) => r.error && i !== 11) // la tabla de asistencias es opcional: sin ella se usan asignaciones y horarios
+    const err = res.find((r, i) => r.error && i !== 11 && i < 12) // la tabla de asistencias es opcional: sin ella se usan asignaciones y horarios
     setError(err ? err.error.message : '')
     const [cl, fa, fc, cv, mv, li, cf, em, asg] = res.map(r => r.data || [])
+    const ctr = res[12].data || [], aj = res[13].data || []
+    setAjustes(ctr.map(c => ({ cliente_id: c.cliente_id, fechas: aj.filter(a => a.contrato_id === c.id).map(a => a.fecha_vigencia) })))
     setClientes(cl); setD({ fa, fc, cv, mv, li, cf, em, asg, cargas: Number(res[9].data?.valor || 0), hor: res[10].data || [], marc: res[11].data || [], desdePer }); setCargando(false)
   }
   useEffect(() => { cargar() }, [meses]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -138,6 +144,18 @@ export default function RentabilidadClientes() {
   const th = (t, der) => <th style={{ ...s.tablaCabecera('#1e40af'), textAlign: der ? 'right' : 'left' }}>{t}</th>
   const sel = detalle && calc.filas.find(f => f.id === detalle)
 
+  // Precios a revisar: margen por debajo del objetivo, o contrato sin aumento hace mucho
+  const hoyD = new Date()
+  const revisar = calc.filas.filter(f => f.id && f.ing > 0 && f.directos > 0).map(f => {
+    const costo = f.directos + f.indir
+    const necesario = costo / (1 - objetivo / 100)
+    const subir = Math.max(0, (necesario / f.ing - 1) * 100)
+    const fechas = ajustes.filter(a => a.cliente_id === f.id).flatMap(a => a.fechas).sort()
+    const ult = fechas.length ? fechas[fechas.length - 1] : null
+    const mesesSin = ult ? Math.floor((hoyD - new Date(ult + 'T00:00:00')) / (30.44 * 864e5)) : null
+    return { ...f, subir, ult, mesesSin, bajoMargen: Number.isFinite(f.margen) && f.margen < objetivo }
+  }).filter(f => f.bajoMargen || (f.mesesSin != null && f.mesesSin >= 6)).sort((a, b) => b.subir - a.subir)
+
   return (
     <div>
       {error && <div style={{ background: '#fee2e2', color: '#b91c1c', padding: 10, borderRadius: 8, marginBottom: 10 }}>No se pudo cargar parte de los datos: {error}</div>}
@@ -156,6 +174,23 @@ export default function RentabilidadClientes() {
         {[['Ingresos', ars(tot.ing)], ['Costos directos', ars(tot.dir)], ['Resultado', ars(tot.res), tot.res < 0 ? '#dc2626' : '#059669'], ['Margen', pct(tot.ing ? (tot.res / tot.ing) * 100 : NaN)]].map(([t, v, col]) => (
           <div key={t} style={{ ...s.card, padding: 14, flex: '1 1 150px' }}><div style={{ fontSize: 12, color: '#64748b' }}>{t}</div><div style={{ fontSize: 22, fontWeight: 800, color: col }}>{v}</div></div>
         ))}
+      </div>
+
+      <div style={{ ...s.card, padding: 14, marginBottom: 14, borderLeft: '4px solid ' + (revisar.length ? '#f59e0b' : '#059669') }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <strong>{revisar.length ? `Conviene revisar el precio de ${revisar.length} cliente(s)` : 'Todos los precios están dentro del margen objetivo'}</strong>
+          <label style={{ marginLeft: 'auto', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>Margen objetivo
+            <input type="number" min="0" max="90" style={{ ...s.input, width: 70 }} value={objetivo} onChange={e => setObjetivo(Math.min(90, Math.max(0, Number(e.target.value) || 0)))} /> %</label>
+        </div>
+        {revisar.map(f => (
+          <div key={f.id} style={{ display: 'flex', gap: 10, fontSize: 13, padding: '6px 0', borderTop: '1px solid #f1f5f9', flexWrap: 'wrap' }}>
+            <span style={{ flex: '1 1 200px', fontWeight: 600 }}>{f.nombre}</span>
+            <span style={{ color: f.res < 0 ? '#dc2626' : '#b45309' }}>{f.bajoMargen ? `Margen ${pct(f.margen)}${f.res < 0 ? ' (pierde plata)' : ''}` : `Margen ${pct(f.margen)}`}</span>
+            <span style={{ color: '#64748b' }}>{f.ult ? `Último aumento hace ${f.mesesSin} meses` : 'Sin aumentos registrados'}</span>
+            {f.subir > 0.5 && <span style={{ fontWeight: 700, color: '#1e40af' }}>Subir ≈ {pct(f.subir)} para llegar a {objetivo}%</span>}
+          </div>
+        ))}
+        {revisar.length > 0 && <div style={{ fontSize: 12, color: '#64748b', marginTop: 8 }}>Se calcula con los costos directos imputados al cliente (y los indirectos si prorrateás). Si falta imputar costos, el margen real puede ser menor. El aumento se aplica en Clientes → Aumentos.</div>}
       </div>
 
       <div style={{ overflowX: 'auto' }}>
