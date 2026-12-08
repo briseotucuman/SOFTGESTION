@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
-import { supabase } from './supabase.js'
 import { MARCA } from './marca.js'
 import { nombrePeriodo } from './informeAsistenciaUtils.js'
 
@@ -14,15 +12,8 @@ const TIPOS = { trabajado: 'Trabajó', falta: 'Falta', licencia: 'Licencia', vac
 const periodos = () => { const o = [], d = new Date(); for (let i = 0; i < 4; i++) { o.push(d.toLocaleDateString('en-CA').slice(0, 7)); d.setDate(1); d.setMonth(d.getMonth() - 1) } return o }
 
 // Página pública: el cliente ve el estado de su servicio y puede dejar observaciones (enlace privado por cliente)
-export default function Servicio() {
-  const { token } = useParams()
-  return <VistaServicio
-    cargarRpc={periodo => supabase.rpc('estado_servicio_publico', { p_token: token, p_periodo: periodo })}
-    enviarRpc={(nombre, texto) => supabase.rpc('agregar_observacion_servicio', { p_token: token, p_nombre: nombre, p_texto: texto })} />
-}
-
 // Vista compartida por el enlace privado y por el portal con usuario y contraseña
-export function VistaServicio({ cargarRpc, enviarRpc, nombreInicial = '', onSalir = null }) {
+export default function VistaServicio({ cargarRpc, enviarRpc, nombreInicial = '', onSalir = null }) {
   const [periodo, setPeriodo] = useState(null)
   const [d, setD] = useState(null)
   const [error, setError] = useState('')

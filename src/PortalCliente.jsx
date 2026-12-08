@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { supabase } from './supabase.js'
-import { VistaServicio } from './Servicio.jsx'
+import VistaServicio from './Servicio.jsx'
 
 // Portal del cliente con usuario y contraseña: solo muestra los datos de su propio servicio
 export default function PortalCliente({ perfil }) {
