@@ -369,14 +369,20 @@ function Checklists({ clientes, nomC }) {
 function Portal({ onVerQuejas }) {
   const [filas, setFilas] = useState([])
   const [copiado, setCopiado] = useState('')
+  const [usuarios, setUsuarios] = useState([])
+  const [nuevo, setNuevo] = useState(null)
+  const [credencial, setCredencial] = useState(null)
   const cargar = useCallback(async () => {
-    const [c, q] = await Promise.all([
+    const [c, q, up] = await Promise.all([
       supabase.from('clientes').select('id, razon_social, nombre_contacto, telefono, email, token_servicio').eq('activo', true).order('razon_social'),
-      supabase.from('quejas').select('cliente_id, estado, canal').eq('estado', 'abierta')
+      supabase.from('quejas').select('cliente_id, estado, canal').eq('estado', 'abierta'),
+      supabase.from('usuarios_portal').select('user_id, cliente_id, usuario, nombre, activo').order('creado_en')
     ])
+    setUsuarios(up.data || [])
     setFilas((c.data || []).map(x => ({ ...x, abiertas: (q.data || []).filter(y => y.cliente_id === x.id && String(y.canal || '').startsWith('Portal del cliente')).length })))
   }, [])
   useEffect(() => { cargar() }, [cargar])
+  const nomCliente = id => { const c = filas.find(f => f.id === id); return c ? (c.razon_social || c.nombre_contacto) : '' }
   const url = t => `${window.location.origin}/servicio/${t}`
   const copiar = async (t, id) => { try { await navigator.clipboard.writeText(url(t)); setCopiado(id); setTimeout(() => setCopiado(''), 1800) } catch { prompt('Copiá el enlace:', url(t)) } }
   const regenerar = async c => {
@@ -386,6 +392,28 @@ function Portal({ onVerQuejas }) {
     if (error) return alert('Error: ' + error.message)
     cargar()
   }
+  const genClave = () => { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'; const v = crypto.getRandomValues(new Uint32Array(10)); return Array.from(v, n => a[n % a.length]).join('') }
+  const slug = s0 => String(s0 || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '').slice(0, 24)
+  const abrirNuevo = c => setNuevo({ cliente_id: c.id, usuario: slug(c.razon_social || c.nombre_contacto), nombre: '', clave: genClave() })
+  const crearAcceso = async () => {
+    const { data, error } = await supabase.rpc('crear_usuario_portal', { p_cliente: nuevo.cliente_id, p_usuario: nuevo.usuario, p_password: nuevo.clave, p_nombre: nuevo.nombre })
+    if (error || !data?.ok) return alert(data?.error || error?.message || 'No se pudo crear el acceso')
+    setCredencial({ cliente_id: nuevo.cliente_id, usuario: data.usuario, clave: nuevo.clave }); setNuevo(null); cargar()
+  }
+  const nuevaClave = async u => {
+    const clave = genClave()
+    if (!confirm(`Se genera una clave nueva para "${u.usuario}" y la anterior deja de servir. ¿Continuar?`)) return
+    const { data, error } = await supabase.rpc('cambiar_password_portal', { p_user: u.user_id, p_password: clave })
+    if (error || !data?.ok) return alert(data?.error || error?.message || 'No se pudo cambiar la clave')
+    setCredencial({ cliente_id: u.cliente_id, usuario: u.usuario, clave })
+  }
+  const alternar = async u => {
+    if (u.activo && !confirm(`¿Desactivar el acceso de "${u.usuario}"? Deja de poder ingresar de inmediato.`)) return
+    const { data, error } = await supabase.rpc('activar_usuario_portal', { p_user: u.user_id, p_activo: !u.activo })
+    if (error || !data?.ok) return alert(data?.error || error?.message || 'No se pudo actualizar')
+    cargar()
+  }
+  const msgCred = c => `Hola, ya podés seguir el estado de tu servicio de limpieza (asistencia, checklists, inspecciones) y dejarnos observaciones.\nIngresá en ${window.location.origin}\nUsuario: ${c.usuario}\nClave: ${c.clave}`
   const msg = (c, t) => `Hola, te compartimos el enlace para seguir el estado de tu servicio de limpieza (asistencia del personal, checklists de tareas e inspecciones) y dejarnos tus observaciones: ${url(t)}`
   return (
     <div>
@@ -393,14 +421,48 @@ function Portal({ onVerQuejas }) {
         <div style={{ flex: '1 1 320px', color: paleta.muted, fontSize: 13 }}>Cada cliente tiene un enlace privado donde ve la asistencia del mes, los checklists, las inspecciones y puede dejar observaciones. Las observaciones aparecen en la solapa Quejas, con el canal "Portal del cliente".</div>
         <button style={s.btnSecundario} onClick={onVerQuejas}>Ver quejas y observaciones</button>
       </div>
+      {nuevo && (
+        <div style={s.card}>
+          <h4 style={{ margin: '0 0 10px', fontWeight: 700 }}>Nuevo acceso para {nomCliente(nuevo.cliente_id)}</h4>
+          <div style={s.grid2}>
+            <div><label style={s.label}>Usuario (minúsculas, sin espacios)</label><input style={s.input} value={nuevo.usuario} onChange={e => setNuevo({ ...nuevo, usuario: e.target.value.toLowerCase().replace(/\s/g, '') })} /></div>
+            <div><label style={s.label}>Persona de contacto (opcional)</label><input style={s.input} value={nuevo.nombre} onChange={e => setNuevo({ ...nuevo, nombre: e.target.value })} /></div>
+            <div><label style={s.label}>Contraseña (mínimo 8)</label><div style={{ display: 'flex', gap: 6 }}><input style={s.input} value={nuevo.clave} onChange={e => setNuevo({ ...nuevo, clave: e.target.value })} /><button type="button" style={s.btnSecundario} onClick={() => setNuevo({ ...nuevo, clave: genClave() })}>Generar</button></div></div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 12 }}>
+            <button style={s.btnSecundario} onClick={() => setNuevo(null)}>Cancelar</button>
+            <button style={s.btnPrimario('#2563eb')} onClick={crearAcceso}>Crear acceso</button>
+          </div>
+        </div>)}
+      {credencial && (
+        <div style={{ ...s.card, borderLeft: '4px solid #16a34a' }}>
+          <strong>Acceso listo para {nomCliente(credencial.cliente_id)}</strong>
+          <div style={{ fontSize: 13, color: paleta.muted, margin: '4px 0 8px' }}>Anotá o enviá la clave ahora: después no se puede volver a ver (solo generar una nueva).</div>
+          <div style={{ fontFamily: 'monospace', fontSize: 14, background: '#f1f5f9', borderRadius: 8, padding: 10 }}>Ingreso: {window.location.origin}<br />Usuario: {credencial.usuario}<br />Clave: {credencial.clave}</div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+            <button style={s.btnPrimario('#2563eb')} onClick={async () => { try { await navigator.clipboard.writeText(msgCred(credencial)); setCopiado('cred'); setTimeout(() => setCopiado(''), 1800) } catch { prompt('Copiá el mensaje:', msgCred(credencial)) } }}>{copiado === 'cred' ? '¡Copiado!' : 'Copiar mensaje'}</button>
+            <a style={{ ...s.btnSecundario, textDecoration: 'none' }} target="_blank" rel="noreferrer" href={`https://wa.me/${String(filas.find(f => f.id === credencial.cliente_id)?.telefono || '').replace(/\D/g, '')}?text=${encodeURIComponent(msgCred(credencial))}`}>WhatsApp</a>
+            <button style={{ ...s.btnSecundario, marginLeft: 'auto' }} onClick={() => setCredencial(null)}>Cerrar</button>
+          </div>
+        </div>)}
       <div style={{ ...s.card, padding: 0, overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr>{['Cliente', 'Observaciones sin atender', 'Enlace del cliente'].map(h => <th key={h} style={s.tablaCabecera('#2563eb')}>{h}</th>)}</tr></thead>
+          <thead><tr>{['Cliente', 'Sin atender', 'Acceso con usuario y contraseña', 'Enlace directo (sin clave)'].map(h => <th key={h} style={s.tablaCabecera('#2563eb')}>{h}</th>)}</tr></thead>
           <tbody>
             {filas.map((c, k) => (
               <tr key={c.id} style={s.tablaFila(k)}>
                 <td style={s.tablaCellBold}>{c.razon_social || c.nombre_contacto}</td>
                 <td style={s.tablaCell}>{c.abiertas ? <span style={chip('#FFE4E6', '#9F1239')}>{c.abiertas}</span> : '—'}</td>
+                <td style={s.tablaCell}>
+                  {usuarios.filter(u => u.cliente_id === c.id).map(u => (
+                    <div key={u.user_id} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4, flexWrap: 'wrap' }}>
+                      <b style={{ fontSize: 13 }}>{u.usuario}</b>
+                      <span style={u.activo ? chip('#DCFCE7', '#166534') : chip('#E2E8F0', '#475569')}>{u.activo ? 'Activo' : 'Desactivado'}</span>
+                      <button style={{ ...s.btnSecundario, padding: '3px 8px', fontSize: 11.5 }} onClick={() => nuevaClave(u)}>Nueva clave</button>
+                      <button style={{ ...s.btnSecundario, padding: '3px 8px', fontSize: 11.5 }} onClick={() => alternar(u)}>{u.activo ? 'Desactivar' : 'Activar'}</button>
+                    </div>))}
+                  <button style={{ ...s.btnPrimario('#2563eb'), padding: '4px 10px', fontSize: 12 }} onClick={() => abrirNuevo(c)}>+ Crear acceso</button>
+                </td>
                 <td style={{ ...s.tablaCell, whiteSpace: 'nowrap' }}>
                   <button style={{ ...s.btnPrimario('#2563eb'), padding: '5px 10px', fontSize: 12, display: 'inline-flex', gap: 4, alignItems: 'center' }} onClick={() => copiar(c.token_servicio, c.id)}><Copy size={13} /> {copiado === c.id ? '¡Copiado!' : 'Copiar'}</button>{' '}
                   <a style={{ ...s.btnSecundario, padding: '5px 10px', fontSize: 12, textDecoration: 'none', display: 'inline-flex', gap: 4, alignItems: 'center' }} target="_blank" rel="noreferrer" href={`https://wa.me/${String(c.telefono || '').replace(/\D/g, '')}?text=${encodeURIComponent(msg(c, c.token_servicio))}`}><MessageCircle size={13} /> WhatsApp</a>{' '}

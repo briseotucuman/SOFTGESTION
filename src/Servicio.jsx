@@ -16,20 +16,27 @@ const periodos = () => { const o = [], d = new Date(); for (let i = 0; i < 4; i+
 // Página pública: el cliente ve el estado de su servicio y puede dejar observaciones (enlace privado por cliente)
 export default function Servicio() {
   const { token } = useParams()
+  return <VistaServicio
+    cargarRpc={periodo => supabase.rpc('estado_servicio_publico', { p_token: token, p_periodo: periodo })}
+    enviarRpc={(nombre, texto) => supabase.rpc('agregar_observacion_servicio', { p_token: token, p_nombre: nombre, p_texto: texto })} />
+}
+
+// Vista compartida por el enlace privado y por el portal con usuario y contraseña
+export function VistaServicio({ cargarRpc, enviarRpc, nombreInicial = '', onSalir = null }) {
   const [periodo, setPeriodo] = useState(null)
   const [d, setD] = useState(null)
   const [error, setError] = useState('')
-  const [nombre, setNombre] = useState(() => { try { return localStorage.getItem('servicio_nombre') || '' } catch { return '' } })
+  const [nombre, setNombre] = useState(() => { try { return nombreInicial || localStorage.getItem('servicio_nombre') || '' } catch { return nombreInicial } })
   const [texto, setTexto] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [msg, setMsg] = useState('')
   const [abierto, setAbierto] = useState(null)
 
   const cargar = useCallback(async () => {
-    const { data, error: e } = await supabase.rpc('estado_servicio_publico', { p_token: token, p_periodo: periodo })
+    const { data, error: e } = await cargarRpc(periodo)
     if (e) return setError('El servicio de consulta todavía no está habilitado. Avisá a administración.')
     setD(data)
-  }, [token, periodo])
+  }, [cargarRpc, periodo])
   useEffect(() => { cargar(); const t = setInterval(cargar, 60000); return () => clearInterval(t) }, [cargar])
 
   const enviar = async () => {
@@ -37,7 +44,7 @@ export default function Servicio() {
     if (!nombre.trim()) return setMsg('Escribí tu nombre.')
     if (!texto.trim()) return setMsg('Escribí tu observación.')
     setEnviando(true)
-    const { data, error: e } = await supabase.rpc('agregar_observacion_servicio', { p_token: token, p_nombre: nombre, p_texto: texto })
+    const { data, error: e } = await enviarRpc(nombre, texto)
     setEnviando(false)
     if (e || !data?.ok) return setMsg(data?.error || 'No se pudo enviar. Probá de nuevo.')
     try { localStorage.setItem('servicio_nombre', nombre) } catch { /* sin almacenamiento */ }
@@ -71,7 +78,7 @@ export default function Servicio() {
         </div>
 
         <div style={caja}>
-          <div style={{ fontSize: 13, color: '#64748b' }}>Estado del servicio</div>
+          <div style={{ display: 'flex', alignItems: 'center' }}><div style={{ fontSize: 13, color: '#64748b' }}>Estado del servicio</div>{onSalir && <button onClick={onSalir} style={{ marginLeft: 'auto', border: '1px solid #cbd5e1', background: '#fff', borderRadius: 10, padding: '5px 12px', cursor: 'pointer', fontSize: 13 }}>Cerrar sesión</button>}</div>
           <div style={{ fontSize: 22, fontWeight: 700 }}>{d.cliente}</div>
           <select value={d.periodo} onChange={e => setPeriodo(e.target.value)} style={{ marginTop: 8, padding: '8px 10px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 14 }}>
             {periodos().map(p => <option key={p} value={p}>{nombrePeriodo(p)}</option>)}

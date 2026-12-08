@@ -15,7 +15,8 @@ function Login({ onLogin }) {
     if (e) e.preventDefault()
     setLoading(true)
     setError('')
-    const targetEmail = email.trim() || 'admin@briseo.com'
+    const ingreso = email.trim()
+    const targetEmail = ingreso ? (ingreso.includes('@') ? ingreso : ingreso.toLowerCase() + '@portal.briseo.local') : 'admin@briseo.com'
     const targetPass = password || 'admin123'
 
     const { data, error: err } = await supabase.auth.signInWithPassword({ email: targetEmail, password: targetPass })
@@ -176,11 +177,11 @@ function Login({ onLogin }) {
                   <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                     <Mail size={16} color="#94A3B8" style={{ position: 'absolute', left: '14px' }} />
                     <input
-                      type="email"
+                      type="text" autoCapitalize="none" autoCorrect="off"
                       value={email}
                       onChange={e => setEmail(e.target.value)}
                       required
-                      placeholder="nombre@briseo.com"
+                      placeholder="nombre@briseo.com o tu usuario"
                       style={{ width: '100%', padding: '10px 14px 10px 40px', borderRadius: '12px', background: '#F3F5FA', border: '1px solid #E5E7EB', fontSize: '13.5px', color: '#0F172A', outline: 'none' }}
                     />
                   </div>
