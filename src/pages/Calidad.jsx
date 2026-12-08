@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../supabase.js'
 import { s, paleta } from '../estilos.js'
-import { Trash2, Copy, MessageCircle, Plus, Send, CheckCircle2, ClipboardList, AlertOctagon, ListChecks } from 'lucide-react'
+import { Trash2, Copy, MessageCircle, Plus, Send, CheckCircle2, ClipboardList, AlertOctagon, ListChecks, Link2, ExternalLink } from 'lucide-react'
 import { MARCA } from '../marca.js'
 
 const hoyISO = () => new Date().toISOString().split('T')[0]
@@ -22,7 +22,7 @@ export default function Calidad() {
     supabase.from('clientes').select('id, razon_social, nombre_contacto, email, telefono').order('razon_social').then(({ data }) => setClientes(data || []))
   }, [])
 
-  const tabs = [['inspecciones', 'Inspecciones y actas', ClipboardList], ['quejas', 'Quejas', AlertOctagon], ['checklists', 'Checklists', ListChecks]]
+  const tabs = [['inspecciones', 'Inspecciones y actas', ClipboardList], ['quejas', 'Quejas', AlertOctagon], ['checklists', 'Checklists', ListChecks], ['portal', 'Portal del cliente', Link2]]
   return (
     <div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
@@ -35,6 +35,7 @@ export default function Calidad() {
       {vista === 'inspecciones' && <Inspecciones clientes={clientes} nomC={nomC} />}
       {vista === 'quejas' && <Quejas clientes={clientes} nomC={nomC} />}
       {vista === 'checklists' && <Checklists clientes={clientes} nomC={nomC} />}
+      {vista === 'portal' && <Portal onVerQuejas={() => setVista('quejas')} />}
     </div>
   )
 }
@@ -357,6 +358,57 @@ function Checklists({ clientes, nomC }) {
               )
             })}
             {registros.length === 0 && <tr><td colSpan={6} style={{ ...s.tablaCell, textAlign: 'center', color: paleta.muted }}>Todavía no hay checklists completados.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+/* --------------------------- PORTAL DEL CLIENTE --------------------------- */
+function Portal({ onVerQuejas }) {
+  const [filas, setFilas] = useState([])
+  const [copiado, setCopiado] = useState('')
+  const cargar = useCallback(async () => {
+    const [c, q] = await Promise.all([
+      supabase.from('clientes').select('id, razon_social, nombre_contacto, telefono, email, token_servicio').eq('activo', true).order('razon_social'),
+      supabase.from('quejas').select('cliente_id, estado, canal').eq('estado', 'abierta')
+    ])
+    setFilas((c.data || []).map(x => ({ ...x, abiertas: (q.data || []).filter(y => y.cliente_id === x.id && String(y.canal || '').startsWith('Portal del cliente')).length })))
+  }, [])
+  useEffect(() => { cargar() }, [cargar])
+  const url = t => `${window.location.origin}/servicio/${t}`
+  const copiar = async (t, id) => { try { await navigator.clipboard.writeText(url(t)); setCopiado(id); setTimeout(() => setCopiado(''), 1800) } catch { prompt('Copiá el enlace:', url(t)) } }
+  const regenerar = async c => {
+    if (!confirm('Se genera un enlace nuevo y el anterior deja de funcionar. ¿Continuar?')) return
+    const tk = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '')
+    const { error } = await supabase.from('clientes').update({ token_servicio: tk }).eq('id', c.id)
+    if (error) return alert('Error: ' + error.message)
+    cargar()
+  }
+  const msg = (c, t) => `Hola, te compartimos el enlace para seguir el estado de tu servicio de limpieza (asistencia del personal, checklists de tareas e inspecciones) y dejarnos tus observaciones: ${url(t)}`
+  return (
+    <div>
+      <div style={{ ...s.card, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ flex: '1 1 320px', color: paleta.muted, fontSize: 13 }}>Cada cliente tiene un enlace privado donde ve la asistencia del mes, los checklists, las inspecciones y puede dejar observaciones. Las observaciones aparecen en la solapa Quejas, con el canal "Portal del cliente".</div>
+        <button style={s.btnSecundario} onClick={onVerQuejas}>Ver quejas y observaciones</button>
+      </div>
+      <div style={{ ...s.card, padding: 0, overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>{['Cliente', 'Observaciones sin atender', 'Enlace del cliente'].map(h => <th key={h} style={s.tablaCabecera('#2563eb')}>{h}</th>)}</tr></thead>
+          <tbody>
+            {filas.map((c, k) => (
+              <tr key={c.id} style={s.tablaFila(k)}>
+                <td style={s.tablaCellBold}>{c.razon_social || c.nombre_contacto}</td>
+                <td style={s.tablaCell}>{c.abiertas ? <span style={chip('#FFE4E6', '#9F1239')}>{c.abiertas}</span> : '—'}</td>
+                <td style={{ ...s.tablaCell, whiteSpace: 'nowrap' }}>
+                  <button style={{ ...s.btnPrimario('#2563eb'), padding: '5px 10px', fontSize: 12, display: 'inline-flex', gap: 4, alignItems: 'center' }} onClick={() => copiar(c.token_servicio, c.id)}><Copy size={13} /> {copiado === c.id ? '¡Copiado!' : 'Copiar'}</button>{' '}
+                  <a style={{ ...s.btnSecundario, padding: '5px 10px', fontSize: 12, textDecoration: 'none', display: 'inline-flex', gap: 4, alignItems: 'center' }} target="_blank" rel="noreferrer" href={`https://wa.me/${String(c.telefono || '').replace(/\D/g, '')}?text=${encodeURIComponent(msg(c, c.token_servicio))}`}><MessageCircle size={13} /> WhatsApp</a>{' '}
+                  <a style={{ ...s.btnSecundario, padding: '5px 10px', fontSize: 12, textDecoration: 'none', display: 'inline-flex', gap: 4, alignItems: 'center' }} target="_blank" rel="noreferrer" href={url(c.token_servicio)}><ExternalLink size={13} /> Ver</a>{' '}
+                  <button style={{ ...s.btnSecundario, padding: '5px 10px', fontSize: 12 }} onClick={() => regenerar(c)} title="Genera un enlace nuevo; el anterior deja de funcionar">Renovar</button>
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
