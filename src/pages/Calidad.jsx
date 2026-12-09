@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../supabase.js'
 import { s, paleta } from '../estilos.js'
-import { Trash2, Copy, MessageCircle, Plus, Send, CheckCircle2, ClipboardList, AlertOctagon, ListChecks, Link2 } from 'lucide-react'
+import { Trash2, Copy, MessageCircle, Plus, Send, CheckCircle2, ClipboardList, AlertOctagon, ListChecks, Link2, Wrench } from 'lucide-react'
 import { MARCA } from '../marca.js'
 
 const hoyISO = () => new Date().toISOString().split('T')[0]
@@ -22,7 +22,7 @@ export default function Calidad() {
     supabase.from('clientes').select('id, razon_social, nombre_contacto, email, telefono').order('razon_social').then(({ data }) => setClientes(data || []))
   }, [])
 
-  const tabs = [['inspecciones', 'Inspecciones y actas', ClipboardList], ['quejas', 'Quejas', AlertOctagon], ['checklists', 'Checklists', ListChecks], ['portal', 'Portal del cliente', Link2]]
+  const tabs = [['inspecciones', 'Inspecciones y actas', ClipboardList], ['quejas', 'Quejas', AlertOctagon], ['checklists', 'Checklists', ListChecks], ['equipos', 'Máquinas y equipos', Wrench], ['portal', 'Portal del cliente', Link2]]
   return (
     <div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
@@ -35,6 +35,7 @@ export default function Calidad() {
       {vista === 'inspecciones' && <Inspecciones clientes={clientes} nomC={nomC} />}
       {vista === 'quejas' && <Quejas clientes={clientes} nomC={nomC} />}
       {vista === 'checklists' && <Checklists clientes={clientes} nomC={nomC} />}
+      {vista === 'equipos' && <Equipos clientes={clientes} nomC={nomC} />}
       {vista === 'portal' && <Portal onVerQuejas={() => setVista('quejas')} />}
     </div>
   )
@@ -455,6 +456,143 @@ function Portal({ onVerQuejas }) {
                 </td>
               </tr>
             ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------- MÁQUINAS Y EQUIPOS ------------------------- */
+const ESTADO_EQ = { operativo: ['Operativo', '#DCFCE7', '#166534'], en_reparacion: ['En reparación', '#FEF3C7', '#92400E'], fuera_de_servicio: ['Fuera de servicio', '#FFE4E6', '#9F1239'], baja: ['De baja', '#E2E8F0', '#475569'] }
+const sumarDias = (f, d) => { const x = new Date(String(f).slice(0, 10) + 'T00:00:00'); x.setDate(x.getDate() + d); return x }
+
+function Equipos({ clientes, nomC }) {
+  const [lista, setLista] = useState([])
+  const [mant, setMant] = useState([])
+  const [form, setForm] = useState(null)
+  const [fm, setFm] = useState(null)
+  const [hist, setHist] = useState(null)
+  const cargar = useCallback(async () => {
+    const [e, m] = await Promise.all([
+      supabase.from('equipos').select('*').order('nombre'),
+      supabase.from('equipo_mantenimientos').select('*').order('fecha', { ascending: false })
+    ])
+    setLista(e.data || []); setMant(m.data || [])
+  }, [])
+  useEffect(() => { cargar() }, [cargar])
+
+  const ultimo = id => mant.find(m => m.equipo_id === id)
+  const proximo = e => {
+    if (!e.frecuencia_dias) return null
+    const u = ultimo(e.id)
+    return sumarDias(u ? u.fecha : (e.fecha_compra || e.creado_en), e.frecuencia_dias)
+  }
+  const vencido = e => e.estado !== 'baja' && proximo(e) && proximo(e) < new Date()
+  const gastoTotal = id => mant.filter(m => m.equipo_id === id).reduce((a, m) => a + (Number(m.costo) || 0), 0)
+
+  const guardar = async ev => {
+    ev.preventDefault()
+    const { id, creado_en, ...r } = form
+    const datos = { ...r, cliente_id: r.cliente_id || null, fecha_compra: r.fecha_compra || null, costo: r.costo === '' || r.costo == null ? null : Number(r.costo), frecuencia_dias: r.frecuencia_dias ? Number(r.frecuencia_dias) : null }
+    const { error } = id ? await supabase.from('equipos').update(datos).eq('id', id) : await supabase.from('equipos').insert([datos])
+    if (error) return alert('Error: ' + error.message)
+    setForm(null); cargar()
+  }
+  const guardarMant = async ev => {
+    ev.preventDefault()
+    const { error } = await supabase.from('equipo_mantenimientos').insert([{ equipo_id: fm.equipo_id, fecha: fm.fecha, tipo: fm.tipo, descripcion: fm.descripcion || null, costo: fm.costo === '' ? null : Number(fm.costo) }])
+    if (error) return alert('Error: ' + error.message)
+    if (fm.estado) await supabase.from('equipos').update({ estado: fm.estado }).eq('id', fm.equipo_id)
+    setFm(null); cargar()
+  }
+  const nuevo = () => setForm({ nombre: '', tipo: '', marca_modelo: '', nro_serie: '', cliente_id: '', estado: 'operativo', fecha_compra: '', costo: '', frecuencia_dias: '', notas: '' })
+  const nVenc = lista.filter(vencido).length
+  const nFuera = lista.filter(e => e.estado === 'en_reparacion' || e.estado === 'fuera_de_servicio').length
+  const fmt$ = n => n ? '$ ' + Math.round(n).toLocaleString('es-AR') : '—'
+
+  return (
+    <div>
+      <div style={{ ...s.card, display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div><div style={{ fontSize: 12, color: paleta.muted }}>Equipos</div><div style={{ fontSize: 22, fontWeight: 800 }}>{lista.filter(e => e.estado !== 'baja').length}</div></div>
+        <div><div style={{ fontSize: 12, color: paleta.muted }}>Mantenimiento vencido</div><div style={{ fontSize: 22, fontWeight: 800, color: nVenc ? '#be123c' : '#15803d' }}>{nVenc}</div></div>
+        <div><div style={{ fontSize: 12, color: paleta.muted }}>En reparación / fuera de servicio</div><div style={{ fontSize: 22, fontWeight: 800, color: nFuera ? '#b45309' : '#15803d' }}>{nFuera}</div></div>
+        <button style={{ ...s.btnPrimario('#2563eb'), marginLeft: 'auto', display: 'inline-flex', gap: 6, alignItems: 'center' }} onClick={nuevo}><Plus size={15} /> Nuevo equipo</button>
+      </div>
+
+      {form && (
+        <form style={s.card} onSubmit={guardar}>
+          <div style={s.grid2}>
+            <div><label style={s.label}>Nombre</label><input required style={s.input} placeholder="Ej: Hidrolavadora Karcher" value={form.nombre} onChange={e => setForm({ ...form, nombre: e.target.value })} /></div>
+            <div><label style={s.label}>Tipo</label><input style={s.input} placeholder="Aspiradora, lustradora…" value={form.tipo || ''} onChange={e => setForm({ ...form, tipo: e.target.value })} /></div>
+            <div><label style={s.label}>Marca / modelo</label><input style={s.input} value={form.marca_modelo || ''} onChange={e => setForm({ ...form, marca_modelo: e.target.value })} /></div>
+            <div><label style={s.label}>N° de serie</label><input style={s.input} value={form.nro_serie || ''} onChange={e => setForm({ ...form, nro_serie: e.target.value })} /></div>
+            <div><label style={s.label}>Ubicación (servicio)</label>
+              <select style={s.input} value={form.cliente_id || ''} onChange={e => setForm({ ...form, cliente_id: e.target.value })}>
+                <option value="">Depósito / sin asignar</option>{clientes.map(c => <option key={c.id} value={c.id}>{c.razon_social || c.nombre_contacto}</option>)}
+              </select></div>
+            <div><label style={s.label}>Estado</label>
+              <select style={s.input} value={form.estado} onChange={e => setForm({ ...form, estado: e.target.value })}>{Object.entries(ESTADO_EQ).map(([k, v]) => <option key={k} value={k}>{v[0]}</option>)}</select></div>
+            <div><label style={s.label}>Fecha de compra</label><input type="date" style={s.input} value={form.fecha_compra || ''} onChange={e => setForm({ ...form, fecha_compra: e.target.value })} /></div>
+            <div><label style={s.label}>Costo de compra</label><input type="number" step="any" style={s.input} value={form.costo ?? ''} onChange={e => setForm({ ...form, costo: e.target.value })} /></div>
+            <div><label style={s.label}>Mantenimiento cada (días)</label><input type="number" min="1" style={s.input} placeholder="Vacío = sin control" value={form.frecuencia_dias || ''} onChange={e => setForm({ ...form, frecuencia_dias: e.target.value })} /></div>
+            <div style={{ gridColumn: '1 / -1' }}><label style={s.label}>Notas</label><textarea style={{ ...s.input, minHeight: 50 }} value={form.notas || ''} onChange={e => setForm({ ...form, notas: e.target.value })} /></div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 14 }}>
+            <button type="button" style={s.btnSecundario} onClick={() => setForm(null)}>Cancelar</button>
+            <button type="submit" style={s.btnPrimario('#2563eb')}>Guardar</button>
+          </div>
+        </form>
+      )}
+
+      {fm && (
+        <form style={s.card} onSubmit={guardarMant}>
+          <b>Registrar mantenimiento · {lista.find(e => e.id === fm.equipo_id)?.nombre}</b>
+          <div style={{ ...s.grid2, marginTop: 10 }}>
+            <div><label style={s.label}>Fecha</label><input type="date" required style={s.input} value={fm.fecha} onChange={e => setFm({ ...fm, fecha: e.target.value })} /></div>
+            <div><label style={s.label}>Tipo</label>
+              <select style={s.input} value={fm.tipo} onChange={e => setFm({ ...fm, tipo: e.target.value })}>{['preventivo', 'correctivo', 'reparación', 'limpieza / service'].map(x => <option key={x}>{x}</option>)}</select></div>
+            <div><label style={s.label}>Costo</label><input type="number" step="any" style={s.input} value={fm.costo} onChange={e => setFm({ ...fm, costo: e.target.value })} /></div>
+            <div><label style={s.label}>Dejar el equipo como</label>
+              <select style={s.input} value={fm.estado} onChange={e => setFm({ ...fm, estado: e.target.value })}>{Object.entries(ESTADO_EQ).map(([k, v]) => <option key={k} value={k}>{v[0]}</option>)}</select></div>
+            <div style={{ gridColumn: '1 / -1' }}><label style={s.label}>Detalle</label><textarea style={{ ...s.input, minHeight: 50 }} value={fm.descripcion} onChange={e => setFm({ ...fm, descripcion: e.target.value })} /></div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 14 }}>
+            <button type="button" style={s.btnSecundario} onClick={() => setFm(null)}>Cancelar</button>
+            <button type="submit" style={s.btnPrimario('#15803d')}>Guardar</button>
+          </div>
+        </form>
+      )}
+
+      <div style={{ ...s.card, padding: 0, overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>{['Equipo', 'Ubicación', 'Estado', 'Último mant.', 'Próximo', 'Gasto mant.', ''].map(h => <th key={h} style={s.tablaCabecera('#2563eb')}>{h}</th>)}</tr></thead>
+          <tbody>
+            {lista.map((e, k) => {
+              const [lbl, bg, col] = ESTADO_EQ[e.estado] || ESTADO_EQ.operativo
+              const u = ultimo(e.id), px = proximo(e)
+              return (
+                <tr key={e.id} style={s.tablaFila(k)}>
+                  <td style={s.tablaCell}><b>{e.nombre}</b><div style={{ fontSize: 11.5, color: paleta.muted }}>{[e.tipo, e.marca_modelo, e.nro_serie && 'S/N ' + e.nro_serie].filter(Boolean).join(' · ')}</div></td>
+                  <td style={s.tablaCell}>{e.cliente_id ? nomC(e.cliente_id) : <span style={{ color: paleta.muted }}>Depósito</span>}</td>
+                  <td style={s.tablaCell}><span style={chip(bg, col)}>{lbl}</span></td>
+                  <td style={s.tablaCell}>{u ? fmtFecha(u.fecha) : '—'}</td>
+                  <td style={{ ...s.tablaCell, color: vencido(e) ? '#be123c' : undefined, fontWeight: vencido(e) ? 700 : 400 }}>{px ? px.toLocaleDateString('es-AR') + (vencido(e) ? ' · vencido' : '') : '—'}</td>
+                  <td style={s.tablaCell}>{fmt$(gastoTotal(e.id))}</td>
+                  <td style={{ ...s.tablaCell, whiteSpace: 'nowrap' }}>
+                    <button style={{ ...s.btnPrimario('#15803d'), padding: '5px 10px', fontSize: 12 }} onClick={() => setFm({ equipo_id: e.id, fecha: hoyISO(), tipo: 'preventivo', costo: '', descripcion: '', estado: e.estado === 'baja' ? 'baja' : 'operativo' })}>Mantenimiento</button>{' '}
+                    <button style={{ ...s.btnSecundario, padding: '5px 10px', fontSize: 12 }} onClick={() => setHist(hist === e.id ? null : e.id)}>Historial</button>{' '}
+                    <button style={{ ...s.btnSecundario, padding: '5px 10px', fontSize: 12 }} onClick={() => setForm({ ...e })}>Editar</button>{' '}
+                    <button style={s.btnPeligro} onClick={async () => { if (confirm('¿Eliminar este equipo y su historial?')) { await supabase.from('equipos').delete().eq('id', e.id); cargar() } }}><Trash2 size={13} /></button>
+                    {hist === e.id && (
+                      <div style={{ textAlign: 'left', whiteSpace: 'normal', marginTop: 8, fontSize: 12.5, minWidth: 260 }}>
+                        {mant.filter(m => m.equipo_id === e.id).map(m => <div key={m.id} style={{ borderTop: '1px solid #e2e8f0', padding: '4px 0' }}>{fmtFecha(m.fecha)} · {m.tipo}{m.costo ? ' · $ ' + Math.round(m.costo).toLocaleString('es-AR') : ''}{m.descripcion && <div style={{ color: paleta.muted }}>{m.descripcion}</div>}</div>)}
+                        {!mant.some(m => m.equipo_id === e.id) && <div style={{ color: paleta.muted }}>Sin mantenimientos.</div>}
+                      </div>)}
+                  </td>
+                </tr>)
+            })}
+            {lista.length === 0 && <tr><td colSpan={7} style={{ ...s.tablaCell, textAlign: 'center', color: paleta.muted }}>Todavía no cargaste equipos.</td></tr>}
           </tbody>
         </table>
       </div>
