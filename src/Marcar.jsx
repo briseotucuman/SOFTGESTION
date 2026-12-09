@@ -113,6 +113,7 @@ export default function Marcar() {
               ))}
             </div>
           )}
+          <PedirInsumos token={token} />
           {info.marcas?.length > 0 && (
             <div style={{ marginTop: 18, borderTop: '1px solid #e2e8f0', paddingTop: 12, fontSize: 13, color: '#334155' }}>
               <b>Hoy</b>
@@ -122,6 +123,86 @@ export default function Marcar() {
         </div>
         <div style={{ textAlign: 'center', fontSize: 11, color: '#64748b', marginTop: 12 }}>Este enlace es personal: no lo compartas.</div>
       </div>
+    </div>
+  )
+}
+
+const ESTADO_PEDIDO = { pedido: ['Pedido', '#E2E8F0', '#475569'], enviado: ['Enviado', '#FEF3C7', '#92400E'], recibido: ['Recibido', '#DCFCE7', '#166534'] }
+
+// Pedido de insumos desde el celular del empleado, solo para los servicios que tiene asignados
+function PedirInsumos({ token }) {
+  const [d, setD] = useState(null)
+  const [abierto, setAbierto] = useState(false)
+  const [servicio, setServicio] = useState('')
+  const [filas, setFilas] = useState([{ insumo_id: '', nombre_libre: '', cantidad: 1 }])
+  const [notas, setNotas] = useState('')
+  const [msg, setMsg] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const cargar = useCallback(async () => {
+    const { data } = await supabase.rpc('insumos_empleado', { p_token: token })
+    if (data?.ok) { setD(data); if (data.servicios.length === 1) setServicio(data.servicios[0].id) }
+  }, [token])
+  useEffect(() => { cargar() }, [cargar])
+  if (!d || d.servicios.length === 0) return null
+
+  const setFila = (i, c) => setFilas(filas.map((f, j) => j === i ? { ...f, ...c } : f))
+  const enviar = async () => {
+    setMsg('')
+    if (!servicio) return setMsg('Elegí para qué servicio es el pedido.')
+    const items = filas.filter(f => f.insumo_id || f.nombre_libre.trim()).map(f => ({ insumo_id: f.insumo_id && f.insumo_id !== 'otro' ? f.insumo_id : null, nombre_libre: f.insumo_id === 'otro' ? f.nombre_libre : null, cantidad: Number(f.cantidad) }))
+    if (!items.length) return setMsg('Elegí al menos un insumo.')
+    setEnviando(true)
+    const { data, error: e } = await supabase.rpc('pedir_insumos', { p_token: token, p_cliente: servicio, p_items: items, p_notas: notas })
+    setEnviando(false)
+    if (e || !data?.ok) return setMsg(data?.error || 'No se pudo enviar. Probá de nuevo.')
+    setMsg('✓ Pedido enviado'); setFilas([{ insumo_id: '', nombre_libre: '', cantidad: 1 }]); setNotas(''); setAbierto(false); cargar()
+  }
+  const recibido = async id => { await supabase.rpc('confirmar_recepcion_insumo', { p_token: token, p_item: id }); cargar() }
+  const inp = { padding: 10, borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 15, boxSizing: 'border-box' }
+  return (
+    <div style={{ marginTop: 18, borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center' }}>
+        <b style={{ fontSize: 14 }}>Insumos</b>
+        <button onClick={() => setAbierto(!abierto)} style={{ marginLeft: 'auto', border: 0, background: '#2563eb', color: '#fff', borderRadius: 10, padding: '8px 14px', fontWeight: 600, fontSize: 14 }}>{abierto ? 'Cancelar' : 'Pedir insumos'}</button>
+      </div>
+      {msg && <div style={{ color: msg.startsWith('✓') ? '#15803d' : '#be123c', fontSize: 13, marginTop: 6 }}>{msg}</div>}
+      {abierto && (
+        <div style={{ marginTop: 10, border: '1px solid #e2e8f0', borderRadius: 14, padding: 10, background: '#fff' }}>
+          {d.servicios.length > 1 && (
+            <select value={servicio} onChange={e => setServicio(e.target.value)} style={{ ...inp, width: '100%', marginBottom: 8 }}>
+              <option value="">¿Para qué servicio?</option>{d.servicios.map(s => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+            </select>)}
+          {d.servicios.length === 1 && <div style={{ fontSize: 13, color: '#64748b', marginBottom: 8 }}>Servicio: <b>{d.servicios[0].nombre}</b></div>}
+          {filas.map((f, i) => (
+            <div key={i} style={{ display: 'flex', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
+              <select value={f.insumo_id} onChange={e => setFila(i, { insumo_id: e.target.value })} style={{ ...inp, flex: '1 1 160px', minWidth: 0 }}>
+                <option value="">Elegir insumo…</option>{d.insumos.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}<option value="otro">Otro (escribir)…</option>
+              </select>
+              <input type="number" min="1" inputMode="decimal" value={f.cantidad} onChange={e => setFila(i, { cantidad: e.target.value })} style={{ ...inp, width: 70 }} />
+              {filas.length > 1 && <button onClick={() => setFilas(filas.filter((_, j) => j !== i))} style={{ border: 0, background: '#fee2e2', color: '#b91c1c', borderRadius: 10, padding: '0 12px', fontSize: 16 }}>×</button>}
+              {f.insumo_id === 'otro' && <input placeholder="¿Qué insumo?" value={f.nombre_libre} onChange={e => setFila(i, { nombre_libre: e.target.value })} style={{ ...inp, flex: '1 1 100%' }} />}
+            </div>))}
+          <button onClick={() => setFilas([...filas, { insumo_id: '', nombre_libre: '', cantidad: 1 }])} style={{ border: '1px dashed #94a3b8', background: 'transparent', borderRadius: 10, padding: '8px 12px', fontSize: 14, marginBottom: 8 }}>+ Agregar otro</button>
+          <textarea value={notas} onChange={e => setNotas(e.target.value)} placeholder="Aclaraciones (opcional)" rows={2} style={{ ...inp, width: '100%', fontFamily: 'inherit' }} />
+          <button disabled={enviando} onClick={enviar} style={{ width: '100%', marginTop: 8, padding: 12, fontSize: 16, fontWeight: 700, color: '#fff', background: '#16a34a', border: 0, borderRadius: 12, opacity: enviando ? 0.6 : 1 }}>Enviar pedido</button>
+        </div>)}
+      {d.pedidos.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ fontSize: 12.5, color: '#64748b', marginBottom: 2 }}>Mis últimos pedidos</div>
+          {d.pedidos.map(p => (
+            <div key={p.id} style={{ borderTop: '1px solid #f1f5f9', padding: '6px 0', fontSize: 13.5 }}>
+              <div style={{ color: '#64748b', fontSize: 12 }}>{new Date(p.fecha).toLocaleDateString('es-AR')} · {p.servicio}</div>
+              {p.items.map(it => {
+                const [lbl, bg, col] = ESTADO_PEDIDO[it.estado] || ESTADO_PEDIDO.pedido
+                return (
+                  <div key={it.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '2px 0' }}>
+                    <span style={{ flex: 1 }}>{it.nombre} × {it.cantidad}</span>
+                    <span style={{ background: bg, color: col, borderRadius: 8, padding: '1px 8px', fontSize: 12, fontWeight: 600 }}>{lbl}</span>
+                    {it.estado === 'enviado' && <button onClick={() => recibido(it.id)} style={{ border: 0, background: '#16a34a', color: '#fff', borderRadius: 8, padding: '3px 10px', fontSize: 12 }}>Ya lo recibí</button>}
+                  </div>)
+              })}
+            </div>))}
+        </div>)}
     </div>
   )
 }

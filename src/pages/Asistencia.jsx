@@ -98,7 +98,7 @@ export default function Asistencia() {
         <button style={vista === 'dia' ? s.btnPrimario('#1e40af') : s.btnSecundario} onClick={() => setVista('dia')}>Registro diario</button>
         <button style={vista === 'mes' ? s.btnPrimario('#1e40af') : s.btnSecundario} onClick={() => setVista('mes')}>Resumen mensual</button>
         <button style={vista === 'informe' ? s.btnPrimario('#1e40af') : s.btnSecundario} onClick={() => setVista('informe')}><FileCheck2 size={13} /> Informe para servicios</button>
-        <button style={vista === 'enlaces' ?s.btnPrimario('#1e40af') : s.btnSecundario} onClick={() => setVista('enlaces')}><Smartphone size={13} /> Marcación por celular</button>
+        <button style={vista === 'enlaces' ?s.btnPrimario('#1e40af') : s.btnSecundario} onClick={() => setVista('enlaces')}><Smartphone size={13} /> Portal del empleado</button>
         <button style={vista === 'zonas' ? s.btnPrimario('#1e40af') : s.btnSecundario} onClick={() => setVista('zonas')}><MapPin size={13} /> Lugares de trabajo</button>
       </div>
       {error && <div style={{ ...s.card, padding: 12, color: paleta.danger, background: paleta.dangerSoft }}>{error}</div>}
@@ -111,7 +111,7 @@ export default function Asistencia() {
           </div>
         </div>
       )}
-      {vista === 'informe' ? <InformeAsistencia /> : vista === 'zonas' ? <Zonas clientes={clientes} recargar={cargar} /> : vista === 'enlaces' ? <Enlaces empleados={empleados} recargar={cargar} /> : vista === 'dia' ? (<>
+      {vista === 'informe' ? <InformeAsistencia /> : vista === 'zonas' ? <Zonas clientes={clientes} recargar={cargar} /> : vista === 'enlaces' ? <Enlaces empleados={empleados} clientes={clientes} recargar={cargar} /> : vista === 'dia' ? (<>
         <div style={{ ...s.card, padding: 14, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <div><label style={s.label}>Fecha</label><input type="date" style={s.input} value={fecha} onChange={e => setFecha(e.target.value)} /></div>
           <div><label style={s.label}>Empleado</label><select style={s.input} value={f.empleado_id} onChange={e => setF({ ...f, empleado_id: e.target.value })}><option value="">Elegir…</option>{empleados.map(e => <option key={e.id} value={e.id}>{e.apellido} {e.nombre}</option>)}</select></div>
@@ -160,8 +160,26 @@ export default function Asistencia() {
 }
 
 const urlMarcar = tk => `${window.location.origin}/marcar/${tk}`
-function Enlaces({ empleados, recargar }) {
+function Enlaces({ empleados, clientes, recargar }) {
   const [copiado, setCopiado] = useState('')
+  const [asig, setAsig] = useState([])
+  const [porHorario, setPorHorario] = useState([])
+  const cargarAsig = useCallback(async () => {
+    const [a, h] = await Promise.all([
+      supabase.from('empleado_servicios').select('id, empleado_id, cliente_id, activo').eq('activo', true),
+      supabase.from('horarios_servicio').select('empleado_id, cliente_id').eq('activo', true).not('empleado_id', 'is', null).not('cliente_id', 'is', null)
+    ])
+    setAsig(a.data || []); setPorHorario(h.data || [])
+  }, [])
+  useEffect(() => { cargarAsig() }, [cargarAsig])
+  const nomC = id => { const c = (clientes || []).find(x => x.id === id); return c ? (c.razon_social || c.nombre_contacto) : '—' }
+  const agregarServicio = async (emp, clienteId) => {
+    if (!clienteId) return
+    const { error } = await supabase.from('empleado_servicios').upsert({ empleado_id: emp, cliente_id: clienteId, activo: true }, { onConflict: 'empleado_id,cliente_id' })
+    if (error) return alert('Error: ' + error.message)
+    cargarAsig()
+  }
+  const quitarServicio = async id => { await supabase.from('empleado_servicios').delete().eq('id', id); cargarAsig() }
   const copiar = async e => { try { await navigator.clipboard.writeText(urlMarcar(e.token_marcacion)); setCopiado(e.id); setTimeout(() => setCopiado(''), 1500) } catch { prompt('Copiá el enlace:', urlMarcar(e.token_marcacion)) } }
   const wsp = e => {
     const tel = String(e.telefono || '').replace(/\D/g, '')
@@ -176,14 +194,24 @@ function Enlaces({ empleados, recargar }) {
   return (
     <div style={{ ...s.card, padding: 0, overflowX: 'auto' }}>
       <div style={{ padding: 14, color: paleta.inkSoft, fontSize: 13 }}>
-        Cada empleado tiene un enlace personal. Se lo mandás por WhatsApp y lo guarda en su celular (idealmente como acceso directo en la pantalla de inicio). Al abrirlo marca <b>entrada</b> y, la segunda vez, <b>salida</b>; el sistema calcula las horas y guarda la ubicación si el celular lo permite.
+        Cada empleado tiene un enlace personal (su portal). Con él marca entrada y salida, completa los checklists y pide insumos, <b>solo de los servicios que tiene asignados</b>: los grises vienen de sus horarios y los azules se agregan acá a mano (podés asignar uno o más). Se lo mandás por WhatsApp y lo guarda en su celular (idealmente como acceso directo en la pantalla de inicio). Al abrirlo marca <b>entrada</b> y, la segunda vez, <b>salida</b>; el sistema calcula las horas y guarda la ubicación si el celular lo permite.
         {sinToken && <div style={{ color: paleta.warn, marginTop: 6 }}>Algunos empleados no tienen enlace: ejecutá marcacion_softgestion.sql en Supabase.</div>}
       </div>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-        <thead><tr>{['Empleado', 'Teléfono', 'Enlace', ''].map(h => <th key={h} style={{ ...s.tablaCabecera(), padding: '8px 10px' }}>{h}</th>)}</tr></thead>
+        <thead><tr>{['Empleado', 'Servicios asignados', 'Teléfono', 'Enlace', ''].map(h => <th key={h} style={{ ...s.tablaCabecera(), padding: '8px 10px' }}>{h}</th>)}</tr></thead>
         <tbody>{empleados.map(e => (
           <tr key={e.id} style={{ borderTop: `1px solid ${paleta.line}` }}>
             <td style={{ padding: '6px 10px', fontWeight: 600 }}>{e.apellido} {e.nombre}</td>
+            <td style={{ padding: '6px 10px', minWidth: 220 }}>
+              {[...new Set(porHorario.filter(h => h.empleado_id === e.id).map(h => h.cliente_id))].map(cid => (
+                <span key={cid} title="Asignado por su horario de servicio" style={{ display: 'inline-block', background: '#E2E8F0', color: '#334155', borderRadius: 8, padding: '2px 8px', fontSize: 11.5, margin: '0 4px 4px 0' }}>{nomC(cid)}</span>))}
+              {asig.filter(a => a.empleado_id === e.id && !porHorario.some(h => h.empleado_id === e.id && h.cliente_id === a.cliente_id)).map(a => (
+                <span key={a.id} style={{ display: 'inline-block', background: '#DBEAFE', color: '#1E40AF', borderRadius: 8, padding: '2px 4px 2px 8px', fontSize: 11.5, margin: '0 4px 4px 0' }}>{nomC(a.cliente_id)} <button title="Quitar" onClick={() => quitarServicio(a.id)} style={{ border: 0, background: 'transparent', color: '#1E40AF', cursor: 'pointer', fontWeight: 700 }}>×</button></span>))}
+              <select value="" onChange={ev => agregarServicio(e.id, ev.target.value)} style={{ fontSize: 12, padding: '2px 4px', borderRadius: 6, border: `1px solid ${paleta.line}` }}>
+                <option value="">+ Servicio</option>
+                {(clientes || []).filter(c => c.activo !== false && !porHorario.some(h => h.empleado_id === e.id && h.cliente_id === c.id) && !asig.some(a => a.empleado_id === e.id && a.cliente_id === c.id)).map(c => <option key={c.id} value={c.id}>{c.razon_social || c.nombre_contacto}</option>)}
+              </select>
+            </td>
             <td style={{ padding: '6px 10px' }}>{e.telefono || <span style={{ color: paleta.muted }}>—</span>}</td>
             <td style={{ padding: '6px 10px', fontFamily: paleta.fontMono, fontSize: 11, color: paleta.muted }}>{e.token_marcacion ? `…/marcar/${e.token_marcacion.slice(0, 6)}…` : 'sin enlace'}</td>
             <td style={{ padding: '6px 10px', whiteSpace: 'nowrap' }}>

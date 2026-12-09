@@ -31,16 +31,20 @@ function SolicitudesInsumos() {
 
   async function cargarDatos() {
     setLoading(true)
-    const [{ data: sol }, { data: it }, { data: suc }, { data: ins }, { data: mov }] = await Promise.all([
+    const [{ data: sol }, { data: it }, { data: suc }, { data: ins }, { data: mov }, { data: cli }] = await Promise.all([
       supabase.from('solicitudes_insumos').select('*').order('fecha_solicitud', { ascending: false }),
       supabase.from('solicitud_insumos_items').select('*'),
       supabase.from('sucursales').select('id, nombre, clientes(razon_social)'),
       supabase.from('insumos').select('id, nombre'),
       supabase.from('movimientos_stock').select('insumo_id, fecha_registro:creado_en, cantidad').eq('tipo_movimiento', 'entrada').order('creado_en', { ascending: false }),
+      supabase.from('clientes').select('id, razon_social, nombre_contacto'),
     ])
-    setSolicitudes(sol || [])
+    // Pedidos hechos por el personal desde el celular: se muestran bajo el servicio (cliente) en lugar de una sucursal
+    const delPersonal = (sol || []).filter(x => !x.sucursal_id && x.cliente_id)
+    const pseudo = [...new Set(delPersonal.map(x => x.cliente_id))].map(id => ({ id: 'cli:' + id, nombre: 'Pedido del personal', clientes: { razon_social: (cli || []).find(c => c.id === id)?.razon_social || (cli || []).find(c => c.id === id)?.nombre_contacto || '' } }))
+    setSolicitudes((sol || []).map(x => !x.sucursal_id && x.cliente_id ? { ...x, sucursal_id: 'cli:' + x.cliente_id } : x))
     setItems(it || [])
-    setSucursales(suc || [])
+    setSucursales([...(suc || []), ...pseudo])
     setInsumos(ins || [])
     setMovimientos(mov || [])
     setLoading(false)
