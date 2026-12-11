@@ -194,7 +194,7 @@ function Enlaces({ empleados, clientes, recargar }) {
   return (
     <div style={{ ...s.card, padding: 0, overflowX: 'auto' }}>
       <div style={{ padding: 14, color: paleta.inkSoft, fontSize: 13 }}>
-        Cada empleado tiene un enlace personal (su portal). Con él marca entrada y salida, completa los checklists y pide insumos, <b>solo de los servicios que tiene asignados</b>: los grises vienen de sus horarios y los azules se agregan acá a mano (podés asignar uno o más). Se lo mandás por WhatsApp y lo guarda en su celular (idealmente como acceso directo en la pantalla de inicio). Al abrirlo marca <b>entrada</b> y, la segunda vez, <b>salida</b>; el sistema calcula las horas y guarda la ubicación si el celular lo permite.
+        Cada empleado tiene un enlace personal (su portal). Con él marca entrada y salida, completa los checklists y pide insumos, <b>solo de los servicios que tiene asignados</b>: los grises vienen de sus horarios y los azules se agregan acá a mano (podés asignar uno o más). Se lo mandás por WhatsApp y lo guarda en su celular (idealmente como acceso directo en la pantalla de inicio). Al abrirlo <b>no marca solo</b>: el empleado elige el servicio donde está (si tiene más de uno) y toca el botón <b>Marcar ENTRADA</b>; al terminar vuelve a abrirlo y toca <b>Marcar SALIDA</b>. El sistema calcula las horas y guarda la ubicación si el celular lo permite.
         {sinToken && <div style={{ color: paleta.warn, marginTop: 6 }}>Algunos empleados no tienen enlace: ejecutá marcacion_softgestion.sql en Supabase.</div>}
       </div>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
