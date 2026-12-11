@@ -98,18 +98,11 @@ function FormularioPedido({ sucursales, insumos }) {
     if (itemsValidos.length === 0) { setError('Agregá al menos un insumo'); return }
     setEnviando(true)
     try {
-      const { data: solicitud, error: e1 } = await supabase.from('solicitudes_insumos').insert({
-        sucursal_id: sucursalId, solicitado_por: solicitadoPor || null, notas: notas || null
-      }).select().single()
+      const { error: e1 } = await supabase.rpc('pub_crear_solicitud', {
+        p_sucursal: sucursalId, p_solicitado_por: solicitadoPor || null, p_notas: notas || null,
+        p_items: itemsValidos.map(it => ({ insumo_id: it.insumo_id || null, nombre_libre: it.insumo_id ? null : it.nombre_libre.trim(), cantidad: parseFloat(it.cantidad) || 1 }))
+      })
       if (e1) throw e1
-      const filas = itemsValidos.map(it => ({
-        solicitud_id: solicitud.id,
-        insumo_id: it.insumo_id || null,
-        nombre_libre: it.insumo_id ? null : it.nombre_libre.trim(),
-        cantidad: parseFloat(it.cantidad) || 1,
-      }))
-      const { error: e2 } = await supabase.from('solicitud_insumos_items').insert(filas)
-      if (e2) throw e2
       setEnviado(true)
     } catch (err) {
       const detalle = err?.message || err?.error_description || err?.hint || JSON.stringify(err)
@@ -198,17 +191,14 @@ function ConfirmarRecepcion({ sucursales, insumos }) {
     setSucursalId(sId)
     if (!sId) { setItems(null); return }
     setCargando(true)
-    const { data: solicitudes } = await supabase.from('solicitudes_insumos').select('id').eq('sucursal_id', sId)
-    const idsSolicitud = (solicitudes || []).map(s => s.id)
-    if (idsSolicitud.length === 0) { setItems([]); setCargando(false); return }
-    const { data: it } = await supabase.from('solicitud_insumos_items').select('*').in('solicitud_id', idsSolicitud).eq('estado', 'enviado')
+    const { data: it } = await supabase.rpc('pub_items_enviados', { p_sucursal: sId })
     setItems(it || [])
     setCargando(false)
   }
 
   async function confirmarRecibido(item) {
     setConfirmando(item.id)
-    await supabase.from('solicitud_insumos_items').update({ estado: 'recibido' }).eq('id', item.id)
+    await supabase.rpc('pub_confirmar_item', { p_sucursal: sucursalId, p_item: item.id })
     setItems(prev => prev.filter(it => it.id !== item.id))
     setConfirmando(null)
   }
@@ -271,7 +261,7 @@ function MarcarServicio({ sucursales }) {
     const ordenHoy = ordenes[0]
     setOrden(ordenHoy)
     const [{ data: asig }, { data: emps }] = await Promise.all([
-      supabase.from('orden_empleados').select('*').eq('orden_id', ordenHoy.id),
+      supabase.rpc('pub_asignaciones_hoy', { p_orden: ordenHoy.id }),
       supabase.from('empleados_publicos').select('*'),
     ])
     setAsignaciones(asig || [])
@@ -284,7 +274,7 @@ function MarcarServicio({ sucursales }) {
   async function marcarInicio() {
     if (!miAsignacion) return
     setGuardando(true)
-    const { error: e } = await supabase.from('orden_empleados').update({ estado: 'en_curso', hora_inicio_real: new Date().toISOString() }).eq('id', miAsignacion.id)
+    const { error: e } = await supabase.rpc('pub_marcar_orden', { p_asignacion: miAsignacion.id, p_accion: 'inicio' })
     if (e) { setError('No se pudo registrar. Probá de nuevo.'); setGuardando(false); return }
     await buscar(sucursalId)
     setEmpleadoId(empleadoId)
@@ -294,12 +284,7 @@ function MarcarServicio({ sucursales }) {
   async function marcarFin() {
     if (!miAsignacion) return
     setGuardando(true)
-    const inicio = new Date(miAsignacion.hora_inicio_real)
-    const fin = new Date()
-    const horas = Math.max(0, (fin - inicio) / (1000 * 60 * 60))
-    const { error: e } = await supabase.from('orden_empleados').update({
-      estado: 'finalizado', hora_fin_real: fin.toISOString(), horas_trabajadas: Math.round(horas * 100) / 100
-    }).eq('id', miAsignacion.id)
+    const { error: e } = await supabase.rpc('pub_marcar_orden', { p_asignacion: miAsignacion.id, p_accion: 'fin' })
     if (e) { setError('No se pudo registrar. Probá de nuevo.'); setGuardando(false); return }
     await buscar(sucursalId)
     setEmpleadoId(empleadoId)
